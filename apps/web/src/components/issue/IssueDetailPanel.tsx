@@ -704,11 +704,6 @@ export function IssueDetailPanel({
             </InlineButton>
             <span className="flex-1" />
             {stateControl}
-            <IssueStartThreadButton
-              environmentId={environmentId}
-              reference={{ ...reference, host: reference.host ?? detail.host }}
-              issue={detail}
-            />
             <IssueThreadLinks
               key={`${environmentId}:${detail.url}`}
               environmentId={environmentId}
@@ -819,6 +814,15 @@ export function IssueDetailPanel({
               </span>
             )}
           </PullRequestMetaLine>
+
+          <div className="mt-3">
+            <IssueStartThreadButton
+              key={`${environmentId}:${detail.url}`}
+              environmentId={environmentId}
+              reference={{ ...reference, host: reference.host ?? detail.host }}
+              issue={detail}
+            />
+          </div>
 
           <WorkflowRunsAbout
             environmentId={environmentId}

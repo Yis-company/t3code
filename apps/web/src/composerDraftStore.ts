@@ -413,7 +413,10 @@ const DraftPendingIssue = Schema.Struct({
   displayKey: TrimmedNonEmptyString,
   title: TrimmedNonEmptyString,
 });
-/** The issue to link when this draft becomes a thread; read through the draft's own project. */
+/**
+ * The issue to link when this draft becomes a thread. Its `projectId` is the project the issue is
+ * read through, which need not be the draft's.
+ */
 export type DraftPendingIssue = typeof DraftPendingIssue.Type;
 const decodePendingIssue = Schema.decodeUnknownOption(DraftPendingIssue);
 
