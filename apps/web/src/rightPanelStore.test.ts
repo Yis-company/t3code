@@ -810,6 +810,33 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("keeps the expanded panel's chat tab until the user picks a surface, and never reloads on it", async () => {
+    const store = useRightPanelStore.getState();
+    const maximized = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).maximized;
+    store.setMaximized(refA, "chat");
+    expect(maximized()).toBeUndefined();
+
+    store.openBrowser(refA, "tab-a");
+    store.openTerminal(refA, "term-1");
+    store.setMaximized(refA, true);
+    store.setMaximized(refA, "chat");
+    store.revealSurface(refA, "browser:tab-a");
+    store.closeSurface(refA, "browser:tab-a");
+    expect(maximized()).toBe("chat");
+
+    await reloadRightPanelStore();
+    expect(maximized()).toBe(true);
+
+    store.setMaximized(refA, "chat");
+    store.activateSurface(refA, "terminal:term-1");
+    expect(maximized()).toBe(true);
+
+    store.setMaximized(refA, "chat");
+    store.close(refA);
+    expect(maximized()).toBe(true);
+  });
+
   it("closing the active surface activates a neighboring surface", () => {
     useRightPanelStore.getState().openBrowser(refA, "tab-a");
     useRightPanelStore.getState().openTerminal(refA, "term-1");

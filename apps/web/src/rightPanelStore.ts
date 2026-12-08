@@ -172,7 +172,8 @@ export interface ThreadRightPanelState {
   activeSurfaceId: string | null;
   surfaces: RightPanelSurface[];
   dismissedDeviceSurfaceIds?: string[];
-  maximized?: true;
+  /** `"chat"`: expanded with the thread's own chat shown in place of the active surface. */
+  maximized?: true | "chat";
   proactiveDiffTurnId?: RunId;
   proactiveSubagentsKey?: string;
   proactivePullRequestsKey?: string;
@@ -302,7 +303,7 @@ interface RightPanelStoreState {
   ) => void;
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
-  setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
+  setMaximized: (ref: ScopedThreadRef, maximized: boolean | "chat") => void;
   toggleVisibility: (ref: ScopedThreadRef) => void;
   toggle: (
     ref: ScopedThreadRef,
@@ -526,7 +527,9 @@ const updateThreadStateMap = (
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
 ): Record<string, ThreadRightPanelState> => {
   const current = byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
-  const next = updater(current);
+  let next = updater(current);
+  // A closed panel has no chat tab; it reopens expanded on its surface.
+  if (!next.isOpen && next.maximized === "chat") next = { ...next, maximized: true };
   if (
     !next.isOpen &&
     next.activeSurfaceId === null &&
@@ -630,6 +633,17 @@ const userAction = (
   const threadKey = host === undefined ? guestKey : scopedThreadKey(host);
   return userActionOnThread(state, threadKey, updater, closesView);
 };
+
+/** A user action that opens or picks a surface, which shows it in place of the chat tab. */
+const userShow = (
+  state: RightPanelStoreState,
+  guestKey: string,
+  updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
+): Partial<RightPanelStoreState> =>
+  userAction(state, guestKey, (current) => {
+    const next = updater(current);
+    return next.isOpen && next.maximized === "chat" ? { ...next, maximized: true } : next;
+  });
 
 const userActionOnThread = (
   state: RightPanelStoreState,
@@ -1086,7 +1100,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       },
       open: (ref, kind) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             if (kind === "preview") {
               const existing = current.surfaces.find((surface) => surface.kind === "preview");
               return upsertSurface(current, existing ?? browserSurface(null));
@@ -1096,7 +1110,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
-          (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
+          (automatic ? automaticUpdate : userShow)(state, scopedThreadKey(ref), (current) => {
             const id =
               `device:${encodeURIComponent(target.hostId)}:${encodeURIComponent(target.deviceId)}` as const;
             if (automatic && current.dismissedDeviceSurfaceIds?.includes(id)) return current;
@@ -1121,13 +1135,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         set((state) =>
           rightPanelHostRef(ref).threadId === threadId
             ? state
-            : userAction(state, scopedThreadKey(ref), (current) =>
+            : userShow(state, scopedThreadKey(ref), (current) =>
                 upsertSurface(current, threadSurface(threadId)),
               ),
         ),
       openLinkedThread: (ref, target) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const surface = linkedThreadSurface(target);
             const next = upsertSurface(current, surface);
             return {
@@ -1176,7 +1190,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openBrowser: (ref, tabId) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const surface = browserSurface(tabId);
             const withoutPlaceholder = tabId
               ? current.surfaces.filter((entry) => entry.id !== "browser:new")
@@ -1186,7 +1200,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openPullRequest: (ref, target) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const surface = pullRequestSurface(target);
             const next = upsertSurface(current, surface);
             const { url, revealUrl } = target;
@@ -1204,7 +1218,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openIssue: (ref, target) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const surface = issueSurface(target);
             const next = upsertSurface(current, surface);
             return target.url
@@ -1275,7 +1289,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         }),
       openFile: (ref, requestedPath, line, tabMode = "kept") =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             if (requestedPath === ".") {
               return upsertSurface(current, singletonSurface("files"));
             }
@@ -1333,7 +1347,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         }),
       navigateFolder: (ref, surfaceId, relativePath, folderTrail, keepSource = false) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const index = current.surfaces.findIndex((surface) => surface.id === surfaceId);
             if (index < 0) return current;
             const trail = folderTrail === relativePath ? {} : { folderTrail };
@@ -1359,7 +1373,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openAttachment: (ref, attachment) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const withoutStandaloneExplorer = current.surfaces.filter(
               (surface) => surface.kind !== "files",
             );
@@ -1371,13 +1385,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openTerminal: (ref, terminalId) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
+          userShow(state, scopedThreadKey(ref), (current) =>
             upsertSurface(current, terminalSurface(terminalId)),
           ),
         ),
       splitTerminal: (ref, surfaceId, terminalId, direction = "horizontal") =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => ({
+          userShow(state, scopedThreadKey(ref), (current) => ({
             ...current,
             isOpen: true,
             activeSurfaceId: surfaceId,
@@ -1397,7 +1411,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       activateTerminal: (ref, surfaceId, terminalId) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => ({
+          userShow(state, scopedThreadKey(ref), (current) => ({
             ...current,
             activeSurfaceId: surfaceId,
             surfaces: current.surfaces.map((surface) =>
@@ -1417,7 +1431,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       activateSurface: (ref, surfaceId) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => activated(current, surfaceId)),
+          userShow(state, scopedThreadKey(ref), (current) => activated(current, surfaceId)),
         ),
       revealSurface: (ref, surfaceId) =>
         set((state) =>
@@ -1648,9 +1662,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       setMaximized: (ref, maximized) =>
         set((state) =>
           automaticUpdate(state, scopedThreadKey(ref), (current) => {
+            // The chat tab exists only inside an open, expanded panel.
+            if (maximized === "chat" && (!current.isOpen || current.maximized === undefined))
+              return current;
             if ((current.maximized ?? false) === maximized) return current;
             const { maximized: _maximized, ...rest } = current;
-            return maximized ? { ...rest, maximized: true } : rest;
+            return maximized === false ? rest : { ...rest, maximized };
           }),
         ),
       toggleVisibility: (ref) =>
@@ -1662,11 +1679,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       toggle: (ref, kind) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          userShow(state, scopedThreadKey(ref), (current) => {
             const active = current.surfaces.find(
               (surface) => surface.id === current.activeSurfaceId,
             );
-            if (current.isOpen && active?.kind === kind) {
+            // From the chat tab, a toggle shows its surface rather than closing the panel.
+            if (current.isOpen && current.maximized !== "chat" && active?.kind === kind) {
               return { ...current, isOpen: false };
             }
             if (kind === "preview") {
@@ -1742,7 +1760,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               : [
                   [
                     threadKey,
-                    { ...threadState, surfaces: threadState.surfaces.map(withoutReveal) },
+                    {
+                      ...threadState,
+                      // A reload never reopens on the chat tab.
+                      ...(threadState.maximized === "chat" ? { maximized: true as const } : {}),
+                      surfaces: threadState.surfaces.map(withoutReveal),
+                    },
                   ],
                 ],
           ),

@@ -430,7 +430,13 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
       if (previous.userActionRevisionByThreadKey[threadKey] === revision) continue;
       const next = state.byThreadKey[threadKey];
       const before = previous.byThreadKey[threadKey];
-      if (next?.isOpen && (!before?.isOpen || next.activeSurfaceId !== before.activeSurfaceId))
+      // Behind the expanded panel's chat tab the panel is hidden; leaving the tab focuses it.
+      if (!next?.isOpen || next.maximized === "chat") continue;
+      if (
+        !before?.isOpen ||
+        before.maximized === "chat" ||
+        next.activeSurfaceId !== before.activeSurfaceId
+      )
         requestWorkspaceFocus({ area: "panel" });
     }
   });

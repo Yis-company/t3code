@@ -59,6 +59,7 @@ import {
   FileDiff,
   Files,
   Globe2,
+  MessageSquare,
   MessagesSquare,
   Plus,
   TerminalSquare,
@@ -140,6 +141,8 @@ export interface RightPanelTabsProps {
   ref?: Ref<RightPanelTabsHandle>;
   mode: PreviewPanelMode;
   maximized?: boolean;
+  /** The thread's own chat as a pinned tab of the expanded panel; absent where it has no place. */
+  chatTab?: { shown: boolean; title: string; onShow: () => void } | undefined;
   open?: boolean;
   restoreFocusOnUnmount?: (origin: HTMLElement | null) => HTMLElement | null;
   keybindings: ResolvedKeybindingsConfig;
@@ -1284,7 +1287,10 @@ function RightPanelTab(
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
-  const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
+  const chatShown = props.chatTab?.shown === true;
+  const focusedSurface = chatShown
+    ? undefined
+    : props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
@@ -1311,6 +1317,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const hasSelection =
     selection !== null &&
     props.open !== false &&
+    !chatShown &&
     selection.scope === props.selectionScope &&
     selection.anchorId === props.activeSurfaceId &&
     anchorIndex >= 0 &&
@@ -1698,16 +1705,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       workspaceArea
       workspaceFocusKey={`panel:${props.environmentId}:${props.activeSurfaceId ?? "empty"}`}
       workspaceLabel={
-        focusedSurface
-          ? gt`Workspace panel: ${{
-              title: surfaceTitle(
-                focusedSurface,
-                props.previewSessions,
-                props.terminalLabelsById,
-                messages,
-              ),
-            }}`
-          : gt`Workspace panel`
+        chatShown
+          ? gt`Chat`
+          : focusedSurface
+            ? gt`Workspace panel: ${{
+                title: surfaceTitle(
+                  focusedSurface,
+                  props.previewSessions,
+                  props.terminalLabelsById,
+                  messages,
+                ),
+              }}`
+            : gt`Workspace panel`
       }
       mode={props.mode}
       {...(props.maximized !== undefined ? { maximized: props.maximized } : {})}
@@ -1736,6 +1745,28 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         )}
         data-right-panel-tabbar
       >
+        {props.chatTab ? (
+          <SharedTooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-pressed={chatShown}
+                onClick={props.chatTab.onShow}
+                className={cn(
+                  "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md pr-2 pl-1.5 text-xs",
+                  ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
+                  chatShown
+                    ? "bg-accent text-foreground"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                )}
+              >
+                <MessageSquare aria-hidden className="size-3.5" />
+                {gt`Chat`}
+              </button>
+            }
+            label={props.chatTab.title}
+          />
+        ) : null}
         <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
           <ScrollArea
             radius="none"
@@ -1773,7 +1804,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       key={surface.id}
                       surface={surface}
                       dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
-                      active={surface.id === props.activeSurfaceId}
+                      active={!chatShown && surface.id === props.activeSurfaceId}
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
@@ -1946,10 +1977,16 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           />
         ) : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        data-right-panel-surface-content
+        // Under the chat tab the surface stays mounted but out of reach.
+        hidden={chatShown}
+        inert={chatShown}
+      >
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
-            open={props.open ?? true}
+            open={(props.open ?? true) && !chatShown}
             onAddBrowser={props.onAddBrowser}
             onAddBrowserInProfile={props.onAddBrowserInProfile}
             browserProfiles={browserProfiles}
