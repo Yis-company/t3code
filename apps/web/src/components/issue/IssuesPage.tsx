@@ -49,6 +49,7 @@ import {
 } from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { IssueBoard } from "~/components/issue/IssueBoard";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
 import {
@@ -72,6 +73,7 @@ import {
 } from "~/components/pullRequest/PullRequestListFilters";
 import { m, type MessageResolver, type Unresolved } from "~/i18n/messages";
 import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
+import { boardCardKey, boardSite, isJiraHost, JIRA_HOST } from "./issueBoard.logic";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
 import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
 import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
@@ -84,6 +86,7 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
 import { Button } from "~/components/ui/button";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import {
   Empty,
   EmptyContent,
@@ -367,6 +370,10 @@ export function IssuesPage() {
     resolve,
   );
 
+  const boardActive = search.layout === "board" && isJiraHost(search.host);
+  const jiraListed = boardActive || hostOptions.some((option) => isJiraHost(option.value));
+  const boardRows = boardActive ? groups.flatMap((group) => group.rows) : [];
+
   const updateSearch = (patch: { [Key in keyof IssuesSearch]?: IssuesSearch[Key] | undefined }) => {
     const merged = { ...search, ...patch };
     const next: IssuesSearch = {
@@ -378,6 +385,8 @@ export function IssuesPage() {
       ...(merged.label?.length ? { label: merged.label } : {}),
       ...(merged.assignee ? { assignee: merged.assignee } : {}),
       ...(merged.order ? { order: merged.order } : {}),
+      // Board is for Jira only, so leaving the Jira filter goes back to the list.
+      ...(merged.layout === "board" && isJiraHost(merged.host) ? { layout: "board" as const } : {}),
       ...(merged.selectedEnvironmentId
         ? { selectedEnvironmentId: merged.selectedEnvironmentId }
         : {}),
@@ -579,6 +588,57 @@ export function IssuesPage() {
   const showTracker = groups.length > 1;
   const noneAnswered = list.answers.length === 0;
 
+  type IssueGroup = (typeof groups)[number];
+  const groupNotes = (group: IssueGroup) => (
+    <>
+      {!group.tracker.configured ? (
+        <p className="px-3 text-sm text-muted-foreground">
+          {group.tracker.detail === null
+            ? gt`This tracker cannot be read right now.`
+            : issueTrackerDetailText(group.tracker.detail, resolve)}
+        </p>
+      ) : null}
+      {group.errors.map((error) => (
+        <p
+          key={`${error.environmentId}:${error.projectTitle}`}
+          className="px-3 text-xs text-destructive"
+        >
+          {error.projectTitle}: {error.message}
+        </p>
+      ))}
+    </>
+  );
+  const groupMore = (group: IssueGroup) => (
+    <>
+      {group.more.map((environmentId) => {
+        const page = held.get(environmentId);
+        const moreFailure = page ? issueMoreFailureForHost(page, group.tracker.host) : null;
+        return (
+          <Fragment key={environmentId}>
+            {moreFailure === null ? null : (
+              <p className="px-3 text-xs text-destructive">{moreFailure}</p>
+            )}
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              className="self-start"
+              disabled={loadingMore !== null}
+              onClick={() => void loadMore(environmentId, group.tracker.host)}
+            >
+              {loadingMore === `${environmentId} ${group.tracker.host}` ? (
+                <T>Loading…</T>
+              ) : moreFailure === null ? (
+                <T>Load more</T>
+              ) : (
+                <T>Retry</T>
+              )}
+            </Button>
+          </Fragment>
+        );
+      })}
+    </>
+  );
+
   const listBody: ReactNode = !issuesSupported ? (
     <PullRequestsUnavailableState
       title={gt`Issues unavailable`}
@@ -636,97 +696,82 @@ export function IssuesPage() {
           </Button>
         </div>
       ) : null}
-      {groups.map((group) => {
-        const presentation = issueTrackerPresentation(group.tracker.tracker);
-        const showScope = new Set(group.rows.map((row) => row.scope.toLowerCase())).size > 1;
-        return (
-          <section key={issueTrackerKey(group.tracker)} className="flex flex-col gap-1">
-            <h2 className="flex min-w-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-medium text-muted-foreground">
-              <presentation.Icon aria-hidden className="size-3.5 shrink-0" />
-              <span className="shrink-0">{presentation.providerName}</span>
-              <span className="min-w-0 truncate font-normal">
-                {presentation.providerName.toLowerCase() !== group.tracker.host
-                  ? `· ${group.tracker.host} `
-                  : null}
-                ·{" "}
-                {gt`${plural(
-                  { count: group.tracker.projectCount },
-                  {
-                    one: part`${{ count: group.tracker.projectCount }} project`,
-                    other: part`${{ count: group.tracker.projectCount }} projects`,
-                  },
-                )}`}
-              </span>
-            </h2>
-            {!group.tracker.configured ? (
-              <p className="px-3 text-sm text-muted-foreground">
-                {group.tracker.detail === null
-                  ? gt`This tracker cannot be read right now.`
-                  : issueTrackerDetailText(group.tracker.detail, resolve)}
-              </p>
-            ) : null}
-            {group.errors.map((error) => (
-              <p
-                key={`${error.environmentId}:${error.projectTitle}`}
-                className="px-3 text-xs text-destructive"
-              >
-                {error.projectTitle}: {error.message}
-              </p>
+      {boardActive ? (
+        <>
+          {groups.map((group) => (
+            <Fragment key={issueTrackerKey(group.tracker)}>{groupNotes(group)}</Fragment>
+          ))}
+          <IssueBoard
+            key={boardSite(boardRows)}
+            site={boardSite(boardRows)}
+            entries={boardRows}
+            statusFilter={search.status}
+            selectedKey={panelListEntry === null ? null : boardCardKey(panelListEntry)}
+            onSelect={selectEntry}
+            onIntent={prefetchEntry}
+            footer={groups.map((group) => (
+              <Fragment key={issueTrackerKey(group.tracker)}>{groupMore(group)}</Fragment>
             ))}
-            {group.tracker.configured && group.rows.length === 0 && group.errors.length === 0 ? (
-              <p className="px-3 text-sm text-muted-foreground">
-                {debouncedQuery ? (
-                  <T>Nothing matches that.</T>
-                ) : (
-                  <T>No issues under these filters.</T>
-                )}
-              </p>
-            ) : null}
-            {group.rows.map((row) => {
-              return (
-                <IssueRow
-                  key={`${row.environmentId}:${issueEntryKey(row)}`}
-                  entry={row}
-                  selected={row === panelListEntry}
-                  showScope={showScope}
-                  showTracker={showTracker}
-                  {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
-                    ? { environmentLabel: environmentLabels.get(row.environmentId) }
-                    : {})}
-                  onSelect={selectEntry}
-                  onIntent={prefetchEntry}
-                />
-              );
-            })}
-            {group.more.map((environmentId) => {
-              const page = held.get(environmentId);
-              const moreFailure = page ? issueMoreFailureForHost(page, group.tracker.host) : null;
-              return (
-                <Fragment key={environmentId}>
-                  {moreFailure === null ? null : (
-                    <p className="px-3 text-xs text-destructive">{moreFailure}</p>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost-muted"
-                    className="self-start"
-                    disabled={loadingMore !== null}
-                    onClick={() => void loadMore(environmentId, group.tracker.host)}
-                  >
-                    {loadingMore === `${environmentId} ${group.tracker.host}` ? (
-                      <T>Loading…</T>
-                    ) : moreFailure === null ? (
-                      <T>Load more</T>
+          />
+        </>
+      ) : null}
+      {boardActive
+        ? null
+        : groups.map((group) => {
+            const presentation = issueTrackerPresentation(group.tracker.tracker);
+            const showScope = new Set(group.rows.map((row) => row.scope.toLowerCase())).size > 1;
+            return (
+              <section key={issueTrackerKey(group.tracker)} className="flex flex-col gap-1">
+                <h2 className="flex min-w-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-medium text-muted-foreground">
+                  <presentation.Icon aria-hidden className="size-3.5 shrink-0" />
+                  <span className="shrink-0">{presentation.providerName}</span>
+                  <span className="min-w-0 truncate font-normal">
+                    {presentation.providerName.toLowerCase() !== group.tracker.host
+                      ? `· ${group.tracker.host} `
+                      : null}
+                    ·{" "}
+                    {gt`${plural(
+                      { count: group.tracker.projectCount },
+                      {
+                        one: part`${{ count: group.tracker.projectCount }} project`,
+                        other: part`${{ count: group.tracker.projectCount }} projects`,
+                      },
+                    )}`}
+                  </span>
+                </h2>
+                {groupNotes(group)}
+                {group.tracker.configured &&
+                group.rows.length === 0 &&
+                group.errors.length === 0 ? (
+                  <p className="px-3 text-sm text-muted-foreground">
+                    {debouncedQuery ? (
+                      <T>Nothing matches that.</T>
                     ) : (
-                      <T>Retry</T>
+                      <T>No issues under these filters.</T>
                     )}
-                  </Button>
-                </Fragment>
-              );
-            })}
-          </section>
-        );
-      })}
+                  </p>
+                ) : null}
+                {group.rows.map((row) => {
+                  return (
+                    <IssueRow
+                      key={`${row.environmentId}:${issueEntryKey(row)}`}
+                      entry={row}
+                      selected={row === panelListEntry}
+                      showScope={showScope}
+                      showTracker={showTracker}
+                      {...(capableEnvironments.length > 1 &&
+                      environmentLabels.has(row.environmentId)
+                        ? { environmentLabel: environmentLabels.get(row.environmentId) }
+                        : {})}
+                      onSelect={selectEntry}
+                      onIntent={prefetchEntry}
+                    />
+                  );
+                })}
+                {groupMore(group)}
+              </section>
+            );
+          })}
     </div>
   );
 
@@ -775,7 +820,10 @@ export function IssuesPage() {
           </WorkspacePageHeader>
 
           <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-            <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+            <WorkspacePageContainer
+              width={boardActive ? "full" : "expanded"}
+              className="min-h-full gap-4"
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
                   <PullRequestSearchInput
@@ -831,6 +879,7 @@ export function IssuesPage() {
                       label: view.label,
                       assignee: view.assignee,
                       order: view.order,
+                      layout: view.layout,
                     })
                   }
                 />
@@ -841,6 +890,28 @@ export function IssuesPage() {
                     options={hostOptions}
                     onChange={(host) => updateSearch({ host: host || undefined })}
                   />
+                ) : null}
+                {jiraListed ? (
+                  <ToggleGroup
+                    aria-label={gt`Issue layout`}
+                    value={[boardActive ? "board" : "list"]}
+                    onValueChange={(next) =>
+                      updateSearch(
+                        next[0] === "board"
+                          ? { layout: "board", host: JIRA_HOST }
+                          : next[0] === "list"
+                            ? { layout: undefined }
+                            : {},
+                      )
+                    }
+                  >
+                    <Toggle value="list">
+                      <T context="issue layout: rows">List</T>
+                    </Toggle>
+                    <Toggle value="board">
+                      <T context="issue layout: status columns">Board</T>
+                    </Toggle>
+                  </ToggleGroup>
                 ) : null}
                 <Button
                   size="icon"

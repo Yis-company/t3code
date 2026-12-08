@@ -8,6 +8,8 @@ import {
   ProjectId,
 } from "@t3tools/contracts";
 
+import { isJiraHost } from "./issueBoard.logic";
+
 /**
  * What the issues page remembers between visits; the selection in the URL is not part of it.
  * `who` and `status` rather than `involvement` and `state`: the router merges every route's
@@ -25,6 +27,8 @@ export interface IssueListPreferences {
   readonly label?: ReadonlyArray<string> | undefined;
   readonly assignee?: string | undefined;
   readonly order?: "created" | undefined;
+  /** Board shows Jira issues as status columns; `layout`, as the workflows page owns `view`. */
+  readonly layout?: "board" | undefined;
 }
 
 const DEFAULT_ISSUE_LIST_PREFERENCES = {
@@ -62,6 +66,7 @@ export const IssueListPreferencesSchema = Schema.Struct({
   label: Schema.optional(Schema.Array(BoundedPreference).check(Schema.isMaxLength(LABELS_MAX))),
   assignee: Schema.optional(BoundedPreference),
   order: Schema.optional(Schema.Literal("created")),
+  layout: Schema.optional(Schema.Literal("board")),
 });
 const decodePreferences = Schema.decodeUnknownOption(IssueListPreferencesSchema);
 
@@ -81,6 +86,7 @@ export function issueListPreferences(search: {
   readonly label?: ReadonlyArray<string> | undefined;
   readonly assignee?: string | undefined;
   readonly order?: "created" | undefined;
+  readonly layout?: "board" | undefined;
 }): IssueListPreferences {
   const host = search.host ? boundIssueFilterText(search.host) : "";
   const q = search.q ? boundIssueFilterText(search.q) : "";
@@ -100,6 +106,8 @@ export function issueListPreferences(search: {
     ...(label?.length ? { label } : {}),
     ...(assignee ? { assignee } : {}),
     ...(search.order ? { order: search.order } : {}),
+    // Board is for Jira only, so leaving the Jira filter goes back to the list.
+    ...(search.layout === "board" && isJiraHost(host) ? { layout: "board" as const } : {}),
   };
 }
 
