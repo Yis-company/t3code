@@ -86,6 +86,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     reportFailure: false,
   });
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
+  const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
   const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =
     draftSendState(routeThreadKey);
@@ -143,6 +144,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       );
       const title = deriveComposerSendTitle(sendSnapshot);
       clearComposerDraftContent(composerDraftTarget);
+      // These threads are not linked; the draft stays, so its issue must not reach a later send.
+      if (draftId !== null) setDraftThreadContext(draftId, { pendingIssue: null });
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
         composerRef.current?.resetCursorState();

@@ -22,6 +22,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
   ProjectId,
+  IssueTrackerKind,
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -1824,5 +1825,62 @@ describe("composerDraftStore checkout pull request", () => {
     liveBranchSync("main");
 
     expect(toLink()).toBeNull();
+  });
+});
+
+describe("composerDraftStore pending issue", () => {
+  const projectRef = scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-issue"));
+  const draftId = DraftId.make("draft-issue");
+  const issue = {
+    tracker: IssueTrackerKind.make("jira"),
+    host: "acme.atlassian.net",
+    scope: "ENG",
+    key: "ENG-29",
+    projectId: projectRef.projectId,
+    url: "https://acme.atlassian.net/browse/ENG-29",
+    displayKey: "ENG-29",
+    title: "Fix login timeout",
+  };
+
+  beforeEach(() => {
+    resetComposerDraftStore();
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-issue") });
+    store().setDraftThreadContext(draftId, { pendingIssue: issue });
+  });
+
+  const store = () => useComposerDraftStore.getState();
+  const pending = () => store().getDraftSession(draftId)?.pendingIssue;
+
+  it("survives a reload and unrelated draft edits", () => {
+    store().setDraftThreadContext(draftId, { branch: "main", worktreePath: null });
+    const persistApi = useComposerDraftStore.persist as unknown as {
+      getOptions: () => {
+        merge: (
+          persistedState: unknown,
+          currentState: ReturnType<typeof useComposerDraftStore.getState>,
+        ) => ReturnType<typeof useComposerDraftStore.getState>;
+      };
+    };
+    const hydrated = persistApi
+      .getOptions()
+      .merge(partializeComposerDraftStoreState(store()), store());
+
+    expect(Object.values(hydrated.draftThreadsByThreadKey).map((d) => d.pendingIssue)).toEqual([
+      issue,
+    ]);
+  });
+
+  it("is dropped when the draft moves to another project", () => {
+    store().setDraftThreadContext(draftId, {
+      projectRef: scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-other")),
+    });
+
+    expect(pending()).toBeUndefined();
+  });
+
+  it("is dropped by an explicit null", () => {
+    store().setDraftThreadContext(draftId, { pendingIssue: null });
+
+    expect(pending()).toBeUndefined();
   });
 });

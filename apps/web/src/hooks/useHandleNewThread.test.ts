@@ -344,6 +344,39 @@ describe("useNewThreadHandler", () => {
       "Read the playbook. ",
     );
   });
+
+  // A reused draft keeps its fields, so an ordinary New thread must clear an issue left from a
+  // "Start thread" whose text was deleted, or the next unrelated send links it.
+  it.each([
+    { name: "the open empty draft", open: true },
+    { name: "the project's stored empty draft", open: false },
+  ])("sets or clears the pending issue on $name", async ({ open }) => {
+    const issue = { url: "https://acme.atlassian.net/browse/ENG-29" } as never;
+    for (const [options, expected] of [
+      [{ issue }, issue],
+      [undefined, null],
+    ] as const) {
+      testState.reset(
+        open
+          ? null
+          : {
+              draftId: "draft-existing",
+              environmentId: "environment-ssh",
+              promotedTo: null,
+              threadId: "thread-existing",
+            },
+      );
+      if (open) testState.openEmptyDraft("draft-open");
+
+      await useNewThreadHandler()(
+        { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+        options,
+      );
+
+      const written = testState.draftStore.setLogicalProjectDraftThreadId.mock.lastCall?.[3];
+      expect(written?.pendingIssue).toBe(expected);
+    }
+  });
 });
 
 describe("useNewThreadHandler with a thread group", () => {

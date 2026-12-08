@@ -25,6 +25,8 @@ import {
   RuntimeMode,
   ThreadContextRecord,
   ThreadGroup,
+  ThreadIssueKey,
+  TrimmedNonEmptyString,
   EnvironmentContextRecord,
   type ServerProvider,
   type ScopedProjectRef,
@@ -404,6 +406,17 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
   LegacyStickyModelFields &
   LegacyV2StoreFields;
 
+const DraftPendingIssue = Schema.Struct({
+  ...ThreadIssueKey.fields,
+  projectId: ProjectId,
+  url: TrimmedNonEmptyString,
+  displayKey: TrimmedNonEmptyString,
+  title: TrimmedNonEmptyString,
+});
+/** The issue to link when this draft becomes a thread; read through the draft's own project. */
+export type DraftPendingIssue = typeof DraftPendingIssue.Type;
+const decodePendingIssue = Schema.decodeUnknownOption(DraftPendingIssue);
+
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
   environmentId: Schema.String,
@@ -422,6 +435,7 @@ const PersistedDraftThreadState = Schema.Struct({
   checkoutPullRequest: Schema.optionalKey(
     Schema.Struct({ url: Schema.String, branch: Schema.String }),
   ),
+  pendingIssue: Schema.optionalKey(DraftPendingIssue),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
@@ -524,6 +538,8 @@ export interface DraftSessionState {
   workspaceExplicit?: true;
   /** Linked to the thread when the draft is sent on this branch. */
   checkoutPullRequest?: DraftCheckoutPullRequest;
+  /** Linked to the thread on a single-model send ("Start thread" on an issue). */
+  pendingIssue?: DraftPendingIssue;
   /**
    * Tracked repositories a new worktree thread gets a worktree for, by tracked path. Absent
    * until the user chooses, which leaves the choice to the server's default.
@@ -611,6 +627,7 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
+      pendingIssue?: DraftPendingIssue | null;
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
     },
@@ -648,6 +665,7 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
+      pendingIssue?: DraftPendingIssue | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
     },
   ) => void;
@@ -1773,6 +1791,7 @@ function createDraftThreadState(
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
+    pendingIssue?: DraftPendingIssue | null;
     group?: ThreadGroup | null;
   },
 ): DraftThreadState {
@@ -1798,9 +1817,14 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
-  const checkoutPullRequest = resolveCheckoutPullRequest(
-    existingThread,
+  const checkoutPullRequest = resolveProjectBound(
+    existingThread?.checkoutPullRequest,
     options?.checkoutPullRequest,
+    projectChanged,
+  );
+  const pendingIssue = resolveProjectBound(
+    existingThread?.pendingIssue,
+    options?.pendingIssue,
     projectChanged,
   );
   const group = options?.group === undefined ? existingThread?.group : options.group;
@@ -1832,6 +1856,7 @@ function createDraftThreadState(
       ? { workspaceExplicit: true as const }
       : {}),
     ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
+    ...(pendingIssue ? { pendingIssue } : {}),
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
@@ -1849,14 +1874,27 @@ function worktreeRepositoriesEqual(
   return left.every((path, index) => path === right[index]);
 }
 
-/** An explicit value wins; otherwise a checkout's pull request stays with its project. */
-function resolveCheckoutPullRequest(
-  existing: DraftThreadState | undefined,
-  explicit: DraftCheckoutPullRequest | null | undefined,
+/** An explicit value wins; otherwise a pull request or issue to link stays with its project. */
+function resolveProjectBound<T>(
+  existing: T | undefined,
+  explicit: T | null | undefined,
   projectChanged: boolean,
-): DraftCheckoutPullRequest | undefined {
+): T | undefined {
   if (explicit !== undefined) return explicit ?? undefined;
-  return projectChanged ? undefined : existing?.checkoutPullRequest;
+  return projectChanged ? undefined : existing;
+}
+
+function pendingIssuesEqual(
+  left: DraftPendingIssue | undefined,
+  right: DraftPendingIssue | undefined,
+): boolean {
+  return (
+    left === right ||
+    (left?.url === right?.url &&
+      left?.projectId === right?.projectId &&
+      left?.displayKey === right?.displayKey &&
+      left?.title === right?.title)
+  );
 }
 
 function checkoutPullRequestsEqual(
@@ -1898,6 +1936,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.startFromOrigin === right.startFromOrigin &&
     left.workspaceExplicit === right.workspaceExplicit &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
+    pendingIssuesEqual(left.pendingIssue, right.pendingIssue) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.group?.id === right.group?.id &&
     left.group?.name === right.group?.name &&
@@ -2016,6 +2055,9 @@ function normalizePersistedDraftThreads(
       const checkoutPullRequest = normalizePersistedCheckoutPullRequest(
         candidateDraftThread.checkoutPullRequest,
       );
+      const pendingIssue = Option.getOrUndefined(
+        decodePendingIssue(candidateDraftThread.pendingIssue),
+      );
       const promotedToCandidate = candidateDraftThread.promotedTo;
       const promotedToRecord =
         promotedToCandidate && typeof promotedToCandidate === "object"
@@ -2075,6 +2117,7 @@ function normalizePersistedDraftThreads(
             ? { loadBalancedEnvironmentId: null }
             : {}),
         ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
+        ...(pendingIssue ? { pendingIssue } : {}),
         ...(Array.isArray(candidateDraftThread.worktreeRepositories)
           ? {
               worktreeRepositories: candidateDraftThread.worktreeRepositories.filter(
@@ -2870,6 +2913,9 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.checkoutPullRequest
       ? { checkoutPullRequest: persistedDraftThread.checkoutPullRequest }
       : {}),
+    ...(persistedDraftThread.pendingIssue
+      ? { pendingIssue: persistedDraftThread.pendingIssue }
+      : {}),
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
@@ -3134,9 +3180,14 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               (options.branch != null || options.worktreePath != null
                 ? "manual"
                 : existing.environmentSelection);
-            const checkoutPullRequest = resolveCheckoutPullRequest(
-              existing,
+            const checkoutPullRequest = resolveProjectBound(
+              existing.checkoutPullRequest,
               options.checkoutPullRequest,
+              projectChanged,
+            );
+            const pendingIssue = resolveProjectBound(
+              existing.pendingIssue,
+              options.pendingIssue,
               projectChanged,
             );
             const worktreeRepositories =
@@ -3172,6 +3223,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 ? { workspaceExplicit: true as const }
                 : {}),
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
+              ...(pendingIssue ? { pendingIssue } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
@@ -3194,6 +3246,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,
               ) &&
+              pendingIssuesEqual(nextDraftThread.pendingIssue, existing.pendingIssue) &&
               worktreeRepositoriesEqual(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
