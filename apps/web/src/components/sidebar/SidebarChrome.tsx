@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, use } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -31,6 +31,7 @@ import {
   SidebarTrigger,
 } from "../ui/sidebar";
 import { useSidebarSections } from "./sidebarSections";
+import { AppRailShownContext } from "./sidebarSlot";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -227,6 +228,7 @@ function SidebarUtilityItem({
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const { sections, isOnUtilityPage, goToThreads } = useSidebarSections();
+  const railShown = use(AppRailShownContext);
 
   return (
     <SidebarMenu className="flex-row items-center">
@@ -245,7 +247,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         ))
       )}
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
+      {railShown ? null : <SidebarUpdatePill />}
     </SidebarMenu>
   );
 });

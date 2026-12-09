@@ -198,11 +198,34 @@ export async function installLocalUpdate(
   }
 }
 
-export function SidebarUpdatePill() {
-  return <SidebarUpdateControl />;
+type UpdatePlacement = "rail" | "footer";
+
+/** The bottom bar is a menu list; the rail is a plain column. */
+function UpdateItem({
+  placement,
+  className,
+  children,
+}: {
+  readonly placement: UpdatePlacement;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  return placement === "rail" ? (
+    <div className="flex">{children}</div>
+  ) : (
+    <SidebarMenuItem className={className}>{children}</SidebarMenuItem>
+  );
 }
 
-function SidebarUpdateControl() {
+export function SidebarUpdatePill({
+  placement = "footer",
+}: {
+  readonly placement?: UpdatePlacement;
+}) {
+  return <SidebarUpdateControl placement={placement} />;
+}
+
+function SidebarUpdateControl({ placement }: { readonly placement: UpdatePlacement }) {
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
@@ -464,8 +487,12 @@ function SidebarUpdateControl() {
             ? { status: "downloading", percent: state.downloadPercent }
             : { status: "waiting" };
       control = (
-        <SidebarMenuItem className="@container/sidebar-update ml-auto flex min-w-8 flex-1">
+        <UpdateItem
+          placement={placement}
+          className="@container/sidebar-update ml-auto flex min-w-8 flex-1"
+        >
           <SidebarUpdateCapsule
+            placement={placement}
             run={run}
             current={everything.machines}
             local={local}
@@ -487,7 +514,7 @@ function SidebarUpdateControl() {
                 }
               : {})}
           />
-        </SidebarMenuItem>
+        </UpdateItem>
       );
     } else {
       const updateButton = (
@@ -541,7 +568,7 @@ function SidebarUpdateControl() {
       );
 
       control = (
-        <SidebarMenuItem className="ml-auto shrink-0">
+        <UpdateItem placement={placement} className="ml-auto shrink-0">
           <Popover
             handle={releaseNotesPopoverHandle}
             open={releaseNotesOpen && showReleaseNotesPopover}
@@ -578,7 +605,7 @@ function SidebarUpdateControl() {
               {!showReleaseNotesPopover ? (
                 <TooltipPopup
                   align="center"
-                  side="top"
+                  side={placement === "rail" ? "right" : "top"}
                   variant={showUpdateDetails ? "glass" : "default"}
                 >
                   {idleTooltip?.detail ? (
@@ -594,7 +621,7 @@ function SidebarUpdateControl() {
             </Tooltip>
             {showReleaseNotesPopover && state ? (
               <PopoverPopup
-                align="center"
+                align={placement === "rail" ? "end" : "center"}
                 aria-label={gt`Update release notes`}
                 initialFocus={false}
                 onKeyDownCapture={(event) => {
@@ -606,14 +633,14 @@ function SidebarUpdateControl() {
                   }
                 }}
                 ref={releaseNotesPopupRef}
-                side="top"
+                side={placement === "rail" ? "right" : "top"}
                 tooltipStyle
               >
                 <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
               </PopoverPopup>
             ) : null}
           </Popover>
-        </SidebarMenuItem>
+        </UpdateItem>
       );
     }
   }

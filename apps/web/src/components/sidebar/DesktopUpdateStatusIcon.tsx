@@ -2,6 +2,8 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
+import { cn } from "~/lib/utils";
+
 const DOWNLOAD_PROGRESS_RADIUS = 14;
 const DOWNLOAD_PROGRESS_CIRCUMFERENCE = 2 * Math.PI * DOWNLOAD_PROGRESS_RADIUS;
 
@@ -52,38 +54,50 @@ function DesktopUpdateAvailableIcon() {
   );
 }
 
-function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
-  const normalizedPercent = normalizeDesktopUpdateDownloadPercent(percent);
-  const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizedPercent / 100);
+/** A 32px ring around the button, filled to `percent`; the download and the rail's update run share it. */
+export function UpdateProgressRing({
+  percent,
+  className,
+}: {
+  readonly percent: number | null;
+  readonly className?: string;
+}) {
+  const progressOffset =
+    DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizeDesktopUpdateDownloadPercent(percent) / 100);
+  return (
+    <svg
+      aria-hidden="true"
+      className={cn("pointer-events-none absolute inset-0 size-full -rotate-90", className)}
+      viewBox="0 0 32 32"
+    >
+      <circle
+        cx="16"
+        cy="16"
+        r={DOWNLOAD_PROGRESS_RADIUS}
+        fill="none"
+        className="stroke-current/22"
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="16"
+        cy="16"
+        r={DOWNLOAD_PROGRESS_RADIUS}
+        fill="none"
+        stroke="currentColor"
+        strokeDasharray={DOWNLOAD_PROGRESS_CIRCUMFERENCE}
+        strokeDashoffset={progressOffset}
+        strokeLinecap="round"
+        strokeWidth="1.5"
+        className="transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
+      />
+    </svg>
+  );
+}
 
+function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
   return (
     <span className="relative grid size-8 place-items-center">
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 size-full -rotate-90"
-        viewBox="0 0 32 32"
-      >
-        <circle
-          cx="16"
-          cy="16"
-          r={DOWNLOAD_PROGRESS_RADIUS}
-          fill="none"
-          className="stroke-current/22"
-          strokeWidth="1.5"
-        />
-        <circle
-          cx="16"
-          cy="16"
-          r={DOWNLOAD_PROGRESS_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          strokeDasharray={DOWNLOAD_PROGRESS_CIRCUMFERENCE}
-          strokeDashoffset={progressOffset}
-          strokeLinecap="round"
-          strokeWidth="1.5"
-          className="transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
-        />
-      </svg>
+      <UpdateProgressRing percent={percent} />
       <DownloadIcon className="size-4" />
     </span>
   );

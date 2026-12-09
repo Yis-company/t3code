@@ -46,7 +46,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { AppIconRail, APP_RAIL_WIDTH } from "./sidebar/AppIconRail";
 import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { SidebarSlotContext, sidebarOwnerFor } from "./sidebar/sidebarSlot";
+import { AppRailShownContext, SidebarSlotContext, sidebarOwnerFor } from "./sidebar/sidebarSlot";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -532,70 +532,72 @@ export function AppSidebarLayout({
         data-sidebar-owner={sidebarOwner ?? undefined}
         suppressed={sidebarSuppressed}
       >
-        {railWidth > 0 ? <AppIconRail isElectron={isElectron} /> : null}
-        {showSidebar ? (
-          <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              data-workspace-focus-key={sidebarOwner ?? undefined}
-              role="navigation"
-              aria-label={sidebarLabel}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - railWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              <div className="relative flex min-h-0 flex-1 flex-col">
-                {/* Hidden, not unmounted: the thread list keeps its scroll, shortcuts and undo. */}
-                <div
-                  ref={threadLayerRef}
-                  inert={sidebarOwner !== null}
-                  className={cn(
-                    "flex min-h-0 flex-1 flex-col",
-                    SIDEBAR_SWAP_TRANSITION,
-                    sidebarOwner && "invisible opacity-0",
-                  )}
-                >
-                  <ThreadSidebar routeReveal={sidebarRouteReveal} />
-                </div>
-                {sidebarOwner ? (
+        <AppRailShownContext value={railWidth > 0}>
+          {railWidth > 0 ? <AppIconRail isElectron={isElectron} /> : null}
+          {showSidebar ? (
+            <>
+              <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+              <Sidebar
+                side="left"
+                collapsible="offcanvas"
+                data-app-sidebar=""
+                {...sidebarArea}
+                data-workspace-focus-key={sidebarOwner ?? undefined}
+                role="navigation"
+                aria-label={sidebarLabel}
+                resizable={{
+                  collapseOnResize: true,
+                  maxWidth: sidebarMaximumWidth,
+                  minWidth: sidebarMinimumWidth,
+                  shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                    nextWidth <= currentWidth ||
+                    wrapper.clientWidth - railWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                  storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                  onResize: setSidebarWidth,
+                }}
+                style={windowControlsInsetStyle}
+              >
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                  {/* Hidden, not unmounted: the thread list keeps its scroll, shortcuts and undo. */}
                   <div
+                    ref={threadLayerRef}
+                    inert={sidebarOwner !== null}
                     className={cn(
-                      "absolute inset-0 flex flex-col",
+                      "flex min-h-0 flex-1 flex-col",
                       SIDEBAR_SWAP_TRANSITION,
-                      "starting:opacity-0 [[data-panel-animations=true]_&]:motion-safe:starting:-translate-x-2",
+                      sidebarOwner && "invisible opacity-0",
                     )}
                   >
-                    <SidebarChromeHeader isElectron={isElectron} />
-                    <div
-                      ref={attachSlot}
-                      tabIndex={-1}
-                      className="flex min-h-0 flex-1 flex-col outline-none"
-                    />
+                    <ThreadSidebar routeReveal={sidebarRouteReveal} />
                   </div>
-                ) : null}
-              </div>
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
-          </>
-        ) : null}
-        <SidebarSlotContext value={{ owner: sidebarOwner, element: slotElement }}>
-          {children}
-        </SidebarSlotContext>
-        <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar && !sidebarSuppressed} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
+                  {sidebarOwner ? (
+                    <div
+                      className={cn(
+                        "absolute inset-0 flex flex-col",
+                        SIDEBAR_SWAP_TRANSITION,
+                        "starting:opacity-0 [[data-panel-animations=true]_&]:motion-safe:starting:-translate-x-2",
+                      )}
+                    >
+                      <SidebarChromeHeader isElectron={isElectron} />
+                      <div
+                        ref={attachSlot}
+                        tabIndex={-1}
+                        className="flex min-h-0 flex-1 flex-col outline-none"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <SidebarRail onDoubleClick={resetSidebarWidth} />
+              </Sidebar>
+            </>
+          ) : null}
+          <SidebarSlotContext value={{ owner: sidebarOwner, element: slotElement }}>
+            {children}
+          </SidebarSlotContext>
+          <BackgroundThreadAnnouncer />
+          <SidebarControl showSidebar={showSidebar && !sidebarSuppressed} />
+          {isElectron ? <HistorySwipeNavigation /> : null}
+        </AppRailShownContext>
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

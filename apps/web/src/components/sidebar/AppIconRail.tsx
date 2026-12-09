@@ -8,6 +8,7 @@ import { SidebarStageBackdrop, useSidebarStageBackdropVariant } from "../Sidebar
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, useSidebar } from "../ui/sidebar";
 import { type SidebarSection, type SidebarSectionKey, useSidebarSections } from "./sidebarSections";
+import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { UsageGauge } from "./UsageGauge";
 
 export const APP_RAIL_WIDTH = 44;
@@ -112,7 +113,9 @@ export function AppIconRail({ isElectron }: { readonly isElectron: boolean }) {
         />
         {sections.filter((section) => !pinnedToBottom(section)).map(railButton)}
         <div className="mt-auto flex flex-col items-center gap-1">
-          {sections.filter(pinnedToBottom).toReversed().map(railButton)}
+          {sections.filter((section) => section.key === "usage").map(railButton)}
+          <SidebarUpdatePill placement="rail" />
+          {sections.filter((section) => section.key === "settings").map(railButton)}
         </div>
       </div>
     </nav>

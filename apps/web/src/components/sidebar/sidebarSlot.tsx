@@ -24,6 +24,9 @@ export const SidebarSlotContext = createContext<{
   readonly element: HTMLElement | null;
 }>({ owner: null, element: null });
 
+/** True while the icon rail shows; it then holds the update button instead of the bottom bar. */
+export const AppRailShownContext = createContext(false);
+
 /** True while `owner` holds the sidebar; its list then renders through `SidebarPortal`. */
 export function useOwnsSidebar(owner: SidebarOwner): boolean {
   return use(SidebarSlotContext).owner === owner;

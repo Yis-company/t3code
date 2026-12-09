@@ -9,6 +9,8 @@ import { environmentUpdateStatesAtom } from "~/state/server";
 import { useServerUpdate } from "../ServerUpdateAction";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { UpdateProgressRing } from "./DesktopUpdateStatusIcon";
 import {
   describeUpdateCapsule,
   formatUpdateElapsed,
@@ -80,6 +82,7 @@ export function SidebarUpdateCapsule({
   current,
   local,
   icon,
+  placement,
   onRestart,
 }: {
   readonly run: UpdateEverythingRun;
@@ -87,6 +90,8 @@ export function SidebarUpdateCapsule({
   readonly current: ReadonlyArray<UpdateEverythingMachine>;
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
+  /** The rail is too narrow to widen, so progress and trouble show on the circle instead. */
+  readonly placement: "rail" | "footer";
   readonly onRestart?: () => Promise<void>;
 }) {
   const machines = useUpdateRunMachineViews(run, current);
@@ -106,6 +111,17 @@ export function SidebarUpdateCapsule({
       ? "@min-[5rem]/sidebar-update:block"
       : "@min-[12rem]/sidebar-update:block";
 
+  const inRail = placement === "rail";
+  const doneCount = machines.filter(({ status }) => status === "done").length;
+  const railRingPercent =
+    !inRail || restartSeconds !== null || local?.status === "downloading"
+      ? null
+      : view.tone === "failed"
+        ? 100
+        : hasActiveMachine
+          ? (doneCount / machines.length) * 100
+          : null;
+
   const actionLabel =
     view.action === "later" ? gt`Later` : view.action === "retry" ? gt`Retry` : gt`Dismiss`;
   const runAction = () => {
@@ -122,6 +138,20 @@ export function SidebarUpdateCapsule({
     } else dismissSettledUpdateRunMachines();
   };
 
+  const trigger = (
+    <PopoverTrigger
+      render={
+        <button
+          type="button"
+          aria-label={
+            view.slow ? `${view.label} ${view.slow.status} ${view.slow.elapsed}` : view.label
+          }
+          className="absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
+        />
+      }
+    />
+  );
+
   return (
     <Popover>
       <div
@@ -130,21 +160,21 @@ export function SidebarUpdateCapsule({
           restartSeconds === null
             ? "@min-[5rem]/sidebar-update:w-full"
             : "@min-[12rem]/sidebar-update:w-full",
-          view.tone === "slow" && "ring-1 ring-warning/40 ring-inset",
-          view.tone === "failed" && "ring-1 ring-destructive/40 ring-inset",
+          !inRail && view.tone === "slow" && "ring-1 ring-warning/40 ring-inset",
+          !inRail && view.tone === "failed" && "ring-1 ring-destructive/40 ring-inset",
         )}
       >
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              aria-label={
-                view.slow ? `${view.label} ${view.slow.status} ${view.slow.elapsed}` : view.label
-              }
-              className="absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
-            />
-          }
-        />
+        {inRail ? (
+          <Tooltip>
+            <TooltipTrigger render={trigger} />
+            <TooltipPopup side="right">
+              {view.label}
+              {view.slow ? ` · ${view.slow.status} ${view.slow.elapsed}` : ""}
+            </TooltipPopup>
+          </Tooltip>
+        ) : (
+          trigger
+        )}
         <span
           className={cn(
             "pointer-events-none relative hidden min-w-0 flex-1 truncate pl-3 text-xs transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none",
@@ -179,10 +209,30 @@ export function SidebarUpdateCapsule({
               "rounded-full text-xs font-medium tabular-nums ring-1 ring-current/22 ring-inset",
           )}
         >
+          {railRingPercent !== null ? (
+            <UpdateProgressRing
+              percent={railRingPercent}
+              className={cn(
+                view.tone === "slow" && "text-warning",
+                view.tone === "failed" && "text-destructive",
+              )}
+            />
+          ) : null}
           {restartSeconds !== null ? m(msg`${{ seconds: restartSeconds }}s`) : icon}
+          {inRail && view.tone !== "default" ? (
+            <span
+              aria-hidden
+              className={cn(
+                "absolute right-0 bottom-0 grid size-3 place-items-center rounded-full text-4xs leading-none font-bold text-white",
+                view.tone === "slow" ? "bg-warning" : "bg-destructive",
+              )}
+            >
+              !
+            </span>
+          ) : null}
         </span>
       </div>
-      <PopoverPopup side="top" align="end" padding="compact" width="sm">
+      <PopoverPopup side={inRail ? "right" : "top"} align="end" padding="compact" width="sm">
         <div className="flex flex-col gap-1 text-xs">
           {run.localVersion !== null ? (
             <div className="flex items-center justify-between gap-3">
