@@ -105,6 +105,7 @@ describe("decodePreferences", () => {
       },
       connectionTracesEnabled: false,
       threadListWorkingShelfExpanded: true,
+      threadListWaitingShelfExpanded: true,
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],
       threadListSnoozedShelfExpanded: true,
       threadListSettledShelfExpanded: false,

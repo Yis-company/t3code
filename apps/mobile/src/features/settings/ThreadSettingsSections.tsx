@@ -244,9 +244,9 @@ export function WorkingSectionSettings() {
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
-          Fold working and monitoring threads into a Working section. They return to the top of the
-          list when they need you. While this is on, active threads are ordered by time and cannot
-          be moved.
+          Fold running threads into a Working section, and threads paused on other work into a
+          Waiting section. They return to the top of the list when they need you. While this is on,
+          active threads are ordered by time and cannot be moved.
         </T>
       </Text>
     </View>

@@ -601,6 +601,20 @@ describe("Working shelf (beta)", () => {
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
     });
 
+    it("never drops into the Waiting shelf, and keeps it out of the inbox order", () => {
+      const withWaiting = [
+        ...items.slice(0, 5),
+        marker("waiting-header"),
+        row("q1", "waiting"),
+        ...items.slice(5),
+      ];
+      expect(resolveSidebarDropTarget(withWaiting, "a1", "q1")).toBeNull();
+      expect(resolveSidebarDropTarget(withWaiting, "p1", "a2")).toMatchObject({
+        activeOrder: ["a1", "a2", "p1"],
+      });
+      expect(resolveSidebarDropVerb("active", "waiting")).toBeNull();
+    });
+
     describe("thread groups", () => {
       const member = (key: string, group: string, hidden = false): SidebarListItem => ({
         kind: "thread",
@@ -790,10 +804,7 @@ describe("Working shelf (beta)", () => {
         ];
         const listPinned = (rows: typeof threads) => {
           const pinned = rows.filter((entry) => entry.pinnedAt !== null);
-          placePinnedGroups(
-            pinned,
-            rows.filter((entry) => entry.pinnedAt === null),
-          );
+          placePinnedGroups(pinned, [rows.filter((entry) => entry.pinnedAt === null)]);
           return adjacentGroupMembers(sortPinnedThreadsByOrderKey(pinned)).map((entry) => entry.id);
         };
         const listed = listPinned(threads);

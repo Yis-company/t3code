@@ -172,7 +172,7 @@ import {
 } from "./ThreadListRow.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type ShelfKind = "working" | "snoozed" | "settled";
+type ShelfKind = "working" | "waiting" | "snoozed" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -227,6 +227,7 @@ type Rows = {
 
 const SHELF_PREFERENCE = {
   working: "threadListWorkingShelfExpanded",
+  waiting: "threadListWaitingShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
   settled: "threadListSettledShelfExpanded",
 } as const;
@@ -758,6 +759,7 @@ function ChatsContent() {
   ]);
   const {
     threadListWorkingShelfExpanded: workingShelfExpanded,
+    threadListWaitingShelfExpanded: waitingShelfExpanded,
     threadListSnoozedShelfExpanded: snoozedShelfExpanded,
     threadListSettledShelfExpanded: settledShelfExpanded,
   } = preferences;
@@ -780,9 +782,11 @@ function ChatsContent() {
         now: layoutTime,
         workingShelfEnabled,
         workingShelfExpanded,
+        waitingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
+        isWaiting: inbox.isWaiting,
         snoozedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,
@@ -803,6 +807,7 @@ function ChatsContent() {
       layoutTime,
       workingShelfEnabled,
       workingShelfExpanded,
+      waitingShelfExpanded,
       projectFolders,
       inbox,
       snoozedShelfExpanded,
@@ -833,6 +838,9 @@ function ChatsContent() {
         workingCount: layout.workingCount,
         workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+        waitingCount: layout.waitingCount,
+        waitingShelfExpanded,
+        waitingShelfHeaderIndex: layout.waitingShelfHeaderIndex,
         snoozedCount: layout.snoozedCount,
         snoozedShelfExpanded,
         snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
@@ -848,6 +856,7 @@ function ChatsContent() {
       layout,
       pendingTasks,
       workingShelfExpanded,
+      waitingShelfExpanded,
       snoozedShelfExpanded,
       settledShelfExpanded,
       snoozeLabelNow,
@@ -1273,9 +1282,11 @@ function ChatsContent() {
         const kind: ShelfKind =
           entry.type === "v2-working-shelf"
             ? "working"
-            : entry.type === "v2-snoozed-shelf"
-              ? "snoozed"
-              : "settled";
+            : entry.type === "v2-waiting-shelf"
+              ? "waiting"
+              : entry.type === "v2-snoozed-shelf"
+                ? "snoozed"
+                : "settled";
         listRows.push({
           type: "shelf",
           key: entry.key,

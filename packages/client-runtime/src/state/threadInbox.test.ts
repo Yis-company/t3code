@@ -79,6 +79,17 @@ describe("createInboxReturnTracker", () => {
     unsubscribe();
   });
 
+  it("holds a finished waiting thread in Waiting through its grace, not in Working", () => {
+    const tracker = createInboxReturnTracker();
+    const waiting = { ...thread("a", true), blockedOnThreadWait: true };
+    expect(tracker.observe([waiting]).isWaiting(waiting)).toBe(true);
+    const held = tracker.observe([thread("a", false)]);
+    expect(held.isWorking(thread("a", false))).toBe(true);
+    expect(held.isWaiting(thread("a", false))).toBe(true);
+    const resumed = tracker.observe([thread("a", true)]);
+    expect(resumed.isWaiting(thread("a", true))).toBe(false);
+  });
+
   it("cancels a transient return on resume and grants a fresh grace after the next finish", () => {
     const tracker = createInboxReturnTracker();
     tracker.observe([thread("a", false)]);

@@ -18,7 +18,8 @@ type WorkingThreadInput = Pick<
   | "latestRun"
   | "runtime"
   | "remoteWorking"
->;
+> &
+  Partial<Pick<EnvironmentThreadShell, "blockedOnThreadWait">>;
 
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
@@ -35,6 +36,15 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
     run.status !== "waiting" &&
     thread.runtime?.activeRunId !== run.runId;
   return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
+}
+
+/** Whether a working thread is paused: its session is idle, or its turn waits on a child thread. */
+export function isThreadWaiting(
+  thread: Pick<EnvironmentThreadShell, "runtime"> &
+    Partial<Pick<EnvironmentThreadShell, "blockedOnThreadWait">>,
+): boolean {
+  const status = thread.runtime?.status;
+  return status === "idle" || (status === "running" && thread.blockedOnThreadWait === true);
 }
 
 /**
@@ -205,6 +215,8 @@ export function createInboxReturnTracker() {
     string,
     {
       working: boolean;
+      /** Which shelf a working thread is on; held through the exit grace. */
+      waiting: boolean;
       pending: { deadline: number; completedAt: number | null } | null;
       placement: string | null;
       endedAt: number | null;
@@ -233,6 +245,7 @@ export function createInboxReturnTracker() {
         for (const [key, state] of states) {
           if (state.pending !== null && state.pending.deadline <= at) {
             state.working = false;
+            state.waiting = false;
             returns.set(key, state.pending.completedAt ?? at);
             state.pending = null;
           }
@@ -254,6 +267,7 @@ export function createInboxReturnTracker() {
     getSnapshot: () => version,
     observe(threads: readonly TrackedInboxThread[] | null): {
       readonly isWorking: (thread: WorkingThreadInput & ThreadKeyInput) => boolean;
+      readonly isWaiting: (thread: WorkingThreadInput & ThreadKeyInput) => boolean;
       readonly returnedAt: (thread: ThreadKeyInput) => number | undefined;
     } {
       if (threads === null) {
@@ -261,7 +275,11 @@ export function createInboxReturnTracker() {
         timer = undefined;
         states.clear();
         returns.clear();
-        return { isWorking: isThreadWorking, returnedAt: () => undefined };
+        return {
+          isWorking: isThreadWorking,
+          isWaiting: isThreadWaiting,
+          returnedAt: () => undefined,
+        };
       }
       const present = new Set<string>();
       const at = now();
@@ -314,12 +332,14 @@ export function createInboxReturnTracker() {
             ? { deadline: previous.pending?.deadline ?? at + WORKING_EXIT_GRACE_MS, completedAt }
             : null;
         const working = actual || (pending !== null && pending.deadline > at);
+        const waiting = actual ? isThreadWaiting(thread) : working && previous?.waiting === true;
         if (previous?.working && !working) returns.set(key, completedAt ?? at);
         // A move seen after the return replaces it, whatever the client and server clocks say.
         const orderedAt = thread.activeOrderAt ?? null;
         if (previous !== undefined && previous.orderedAt !== orderedAt) returns.delete(key);
         states.set(key, {
           working,
+          waiting,
           pending: working ? pending : null,
           placement,
           endedAt,
@@ -334,10 +354,15 @@ export function createInboxReturnTracker() {
       }
       schedule();
       const observedWorking = new Map<string, boolean>();
-      states.forEach((state, key) => observedWorking.set(key, state.working));
+      const observedWaiting = new Map<string, boolean>();
+      states.forEach((state, key) => {
+        observedWorking.set(key, state.working);
+        observedWaiting.set(key, state.waiting);
+      });
       const observedReturns = new Map(returns);
       return {
         isWorking: (thread) => observedWorking.get(keyOf(thread)) ?? isThreadWorking(thread),
+        isWaiting: (thread) => observedWaiting.get(keyOf(thread)) ?? isThreadWaiting(thread),
         returnedAt: (thread) => observedReturns.get(keyOf(thread)),
       };
     },
