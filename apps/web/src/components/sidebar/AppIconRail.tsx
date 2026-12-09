@@ -81,10 +81,10 @@ export function AppIconRail({ isElectron }: { readonly isElectron: boolean }) {
           height: "calc(var(--workspace-controls-top) + var(--workspace-topbar-height) + 5rem)",
         }}
       />
-      {/* Divider against the chat; starting as far below the window buttons as they sit from the top. */}
+      {/* Divider against the sidebar or chat, starting as far below the window buttons as they sit from the top. */}
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 right-0 hidden w-px [[data-sidebar-state=collapsed]_&]:block"
+        className="pointer-events-none absolute inset-y-0 right-0 w-px"
         style={{
           backgroundImage:
             "linear-gradient(to bottom, transparent calc(var(--workspace-controls-top) + var(--workspace-topbar-height)), var(--color-border) calc(var(--workspace-controls-top) + var(--workspace-topbar-height) + 0.75rem))",
