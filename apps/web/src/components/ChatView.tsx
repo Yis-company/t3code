@@ -466,6 +466,7 @@ import {
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
 import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
+import { publishUsageGaugeTarget } from "./sidebar/usageGaugeTarget";
 import {
   isCompactCommandMessage,
   type LocalThreadErrorEntry,
@@ -1643,6 +1644,18 @@ export default function ChatView(props: ChatViewProps) {
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this composer's provider to the icon rail's usage gauge, which lives outside the chat view
+  useEffect(
+    () =>
+      providerEnvironmentId === undefined
+        ? undefined
+        : publishUsageGaugeTarget({
+            environmentId: providerEnvironmentId,
+            providerInstanceId: activeProviderInstanceId,
+            model: activeUsageModel,
+          }),
+    [providerEnvironmentId, activeProviderInstanceId, activeUsageModel],
+  );
   const supportsConversationRollback =
     canOperateThread &&
     conversationProviderStatus !== null &&

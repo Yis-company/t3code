@@ -514,6 +514,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
   {
+    id: "icon-rail",
+    title: msg("Icon rail"),
+    to: "/settings/general",
+    searchTerms: [msg("primary sidebar left bar icons usage gauge")],
+  },
+  {
     id: "project-order",
     title: msg("Project order"),
     to: "/settings/general",

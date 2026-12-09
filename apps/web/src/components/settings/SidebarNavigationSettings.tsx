@@ -4,11 +4,13 @@ import {
 } from "@t3tools/client-runtime/navigation-entries";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CalendarClockIcon, ChartNoAxesColumnIcon, ChevronDownIcon } from "lucide-react";
+import { useAppRailEnabled } from "../../hooks/useAppRail";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -86,6 +88,31 @@ export function SidebarNavigationSettings() {
             })}
           </MenuPopup>
         </Menu>
+      }
+    />
+  );
+}
+
+export function SidebarIconRailSetting() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const [enabled, setEnabled] = useAppRailEnabled();
+  return (
+    <SettingsRow
+      {...setting("icon-rail")}
+      devicePreference
+      description={
+        <T>
+          Show a narrow bar of icons on the far left, with a usage gauge for the selected provider.
+          Needs a window wide enough for the sidebar and chat. Saved on this device.
+        </T>
+      }
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) => setEnabled(checked)}
+          aria-label={gt`Icon rail`}
+        />
       }
     />
   );
