@@ -22,8 +22,11 @@ export interface SidebarSection {
   readonly onClick: () => void;
 }
 
-/** The sections both the sidebar's bottom bar and the icon rail offer, in bottom-bar order. */
-export function useSidebarSections() {
+/**
+ * The sections both the sidebar's bottom bar and the icon rail offer, in bottom-bar order.
+ * From the rail, Scheduled tasks opens its own page so its list can take the sidebar.
+ */
+export function useSidebarSections({ rail = false }: { readonly rail?: boolean } = {}) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -80,8 +83,8 @@ export function useSidebarSections() {
       key: "scheduledTasks",
       label: gt`Scheduled tasks`,
       Icon: CalendarClockIcon,
-      active: false,
-      onClick: go(() => navigate({ to: "/settings/scheduled-tasks" })),
+      active: pathname === "/scheduled-tasks",
+      onClick: go(() => navigate({ to: rail ? "/scheduled-tasks" : "/settings/scheduled-tasks" })),
     });
   }
 

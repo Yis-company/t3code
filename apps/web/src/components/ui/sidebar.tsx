@@ -206,6 +206,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
 function SidebarProvider({
   defaultOpen = true,
   storageKey,
+  suppressed = false,
   className,
   style,
   children,
@@ -213,6 +214,8 @@ function SidebarProvider({
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean;
   storageKey?: string;
+  /** Shows the sidebar collapsed without changing its saved open state. */
+  suppressed?: boolean;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
@@ -230,7 +233,7 @@ function SidebarProvider({
     setMobileSheetMounted(false);
   }
 
-  const state = resolveSidebarState({ isMobile, open, openMobile });
+  const state = suppressed ? "collapsed" : resolveSidebarState({ isMobile, open, openMobile });
 
   const contextValue: SidebarContextProps = {
     isMobile,

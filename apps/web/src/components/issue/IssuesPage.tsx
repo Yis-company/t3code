@@ -73,7 +73,7 @@ import {
 } from "~/components/pullRequest/PullRequestListFilters";
 import { m, type MessageResolver, type Unresolved } from "~/i18n/messages";
 import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
-import { boardCardKey, boardSite, isJiraHost, JIRA_HOST } from "./issueBoard.logic";
+import { boardCardKey, boardSite, isIssueBoard, isJiraHost, JIRA_HOST } from "./issueBoard.logic";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
 import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
 import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
@@ -97,6 +97,9 @@ import {
 } from "~/components/ui/empty";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
+import { SidebarDetailEmpty } from "~/components/sidebar/SidebarDetailEmpty";
+import { SidebarListPane } from "~/components/sidebar/SidebarListPane";
+import { SidebarPortal, useOwnsSidebar } from "~/components/sidebar/sidebarSlot";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
@@ -370,7 +373,7 @@ export function IssuesPage() {
     resolve,
   );
 
-  const boardActive = search.layout === "board" && isJiraHost(search.host);
+  const boardActive = isIssueBoard(search);
   const jiraListed = boardActive || hostOptions.some((option) => isJiraHost(option.value));
   const boardRows = boardActive ? groups.flatMap((group) => group.rows) : [];
 
@@ -410,6 +413,7 @@ export function IssuesPage() {
 
   // One shared panel for the page, with a fixed sentinel ref, as the pull-request page does.
   const rightPanelRef = capableEnvironments.length === 0 ? null : ISSUES_PANEL_REF;
+  const ownsSidebar = useOwnsSidebar("issues");
   const rightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, rightPanelRef),
   );
@@ -567,6 +571,8 @@ export function IssuesPage() {
     }
     if (command === "rightPanel.close" && !rightPanelState.isOpen) return;
     if (command !== "rightPanel.toggle" && command !== "rightPanel.close") return;
+    // The detail is the main area while the list holds the sidebar; it does not toggle.
+    if (command === "rightPanel.toggle" && ownsSidebar) return;
     if (isRightPanelShortcutBlockedByContextMenu(command)) return;
     if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return;
     event.preventDefault();
@@ -775,158 +781,184 @@ export function IssuesPage() {
     </div>
   );
 
+  const issueSearchInput = (
+    <PullRequestSearchInput
+      value={search.q ?? ""}
+      label={gt`Search issues`}
+      placeholder={gt`Search issues`}
+      busy={(search.q ?? "") !== debouncedQuery || (debouncedQuery.length > 0 && list.isPending)}
+      onChange={(q) => updateSearch({ q: q || undefined })}
+      onSubmit={(q) => updateSearch({ q: q || undefined })}
+    />
+  );
+  const issueToolbar = (
+    <>
+      <PullRequestCompactFilterMenu
+        label={gt`Sort issues`}
+        triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
+        triggerLabel={gt({ context: "verb, button that sorts a list" })`Sort`}
+        outlined
+        value={search.order ?? "updated"}
+        options={resolveFilterOptions(SORT_OPTIONS, resolve)}
+        onChange={(order) => updateSearch({ order: order === "created" ? "created" : undefined })}
+      />
+      <IssueFiltersMenu
+        state={search.status}
+        stateOptions={resolveFilterOptions(STATE_TABS, resolve)}
+        onState={(status) => updateSearch({ status })}
+        involvement={search.who}
+        involvementOptions={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
+        onInvolvement={(who) => updateSearch({ who })}
+        scopes={filterScopes}
+        labels={search.label ?? []}
+        onLabels={(label) => updateSearch({ label })}
+        assignee={search.assignee}
+        onAssignee={(assignee) => updateSearch({ assignee })}
+        projects={filterProjects}
+        hiddenProjects={hiddenProjects}
+        onHiddenProjects={(hideProjects) => updateSearch({ hideProjects })}
+      />
+      <SavedViewsMenu
+        kind={ISSUE_SAVED_VIEWS}
+        preferences={search}
+        onApply={(view) =>
+          // Explicit clears replace the old list scope; the selected issue stays open.
+          updateSearch({
+            who: view.who,
+            status: view.status,
+            hideProjects: view.hideProjects,
+            host: view.host,
+            q: view.q,
+            label: view.label,
+            assignee: view.assignee,
+            order: view.order,
+            layout: view.layout,
+          })
+        }
+      />
+      {hostOptions.length > 1 ? (
+        <FilterMenu
+          label={gt`Filter by tracker`}
+          value={search.host ?? ""}
+          options={hostOptions}
+          onChange={(host) => updateSearch({ host: host || undefined })}
+        />
+      ) : null}
+      {jiraListed ? (
+        <ToggleGroup
+          aria-label={gt`Issue layout`}
+          value={[boardActive ? "board" : "list"]}
+          onValueChange={(next) =>
+            updateSearch(
+              next[0] === "board"
+                ? { layout: "board", host: JIRA_HOST }
+                : next[0] === "list"
+                  ? { layout: undefined }
+                  : {},
+            )
+          }
+        >
+          <Toggle value="list">
+            <T context="issue layout: rows">List</T>
+          </Toggle>
+          <Toggle value="board">
+            <T context="issue layout: status columns">Board</T>
+          </Toggle>
+        </ToggleGroup>
+      ) : null}
+      <Button
+        size="icon"
+        variant="outline"
+        aria-label={gt`Refresh issues`}
+        onClick={list.refresh}
+        disabled={list.isPending}
+      >
+        <RefreshIcon size="md" refreshing={list.isPending} />
+      </Button>
+    </>
+  );
+
   return (
     <SidebarInset
       {...workspaceAreaProps("issues", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <div className="relative flex min-h-0 flex-1">
-        <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
-          <WorkspacePageHeader
-            electron={isElectron}
-            reserveNativeControls={!rightPanelState.isOpen}
-            className="relative bg-background"
-          >
-            <WorkspaceBreadcrumb ariaLabel={gt`Issues breadcrumb`}>
-              <WorkspaceBreadcrumbItem current>
-                <h1 className="truncate">
-                  <T context="page title, list of issues">Issues</T>
-                </h1>
-              </WorkspaceBreadcrumbItem>
-            </WorkspaceBreadcrumb>
-            <div className="min-w-0 flex-1" />
-            <div
-              className="flex items-center gap-1 [-webkit-app-region:no-drag]"
-              data-workspace-titlebar-controls
+        {ownsSidebar ? (
+          <SidebarPortal>
+            <SidebarListPane
+              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+              searchInput={issueSearchInput}
+              toolbar={issueToolbar}
             >
-              <PanelLayoutControls
-                showTerminalControl={false}
-                showThreadPanelControl={false}
-                terminalAvailable={false}
-                terminalOpen={false}
-                terminalShortcutLabel={null}
-                threadPanelOpen={false}
-                threadPanelPresentation="inline"
-                threadPanelShortcutLabel={null}
-                onToggleThreadPanel={() => undefined}
-                rightPanelAvailable={panelSurface !== null}
-                rightPanelOpen={rightPanelState.isOpen}
-                rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
-                rightPanelUnavailableLabel={gt`Select an issue first`}
-                onToggleTerminal={() => undefined}
-                onToggleRightPanel={toggleRightPanel}
-              />
-            </div>
-          </WorkspacePageHeader>
-
-          <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-            <WorkspacePageContainer
-              width={boardActive ? "full" : "expanded"}
-              className="min-h-full gap-4"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
-                  <PullRequestSearchInput
-                    value={search.q ?? ""}
-                    label={gt`Search issues`}
-                    placeholder={gt`Search issues`}
-                    busy={
-                      (search.q ?? "") !== debouncedQuery ||
-                      (debouncedQuery.length > 0 && list.isPending)
-                    }
-                    onChange={(q) => updateSearch({ q: q || undefined })}
-                    onSubmit={(q) => updateSearch({ q: q || undefined })}
-                  />
-                </div>
-                <PullRequestCompactFilterMenu
-                  label={gt`Sort issues`}
-                  triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
-                  triggerLabel={gt({ context: "verb, button that sorts a list" })`Sort`}
-                  outlined
-                  value={search.order ?? "updated"}
-                  options={resolveFilterOptions(SORT_OPTIONS, resolve)}
-                  onChange={(order) =>
-                    updateSearch({ order: order === "created" ? "created" : undefined })
-                  }
-                />
-                <IssueFiltersMenu
-                  state={search.status}
-                  stateOptions={resolveFilterOptions(STATE_TABS, resolve)}
-                  onState={(status) => updateSearch({ status })}
-                  involvement={search.who}
-                  involvementOptions={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
-                  onInvolvement={(who) => updateSearch({ who })}
-                  scopes={filterScopes}
-                  labels={search.label ?? []}
-                  onLabels={(label) => updateSearch({ label })}
-                  assignee={search.assignee}
-                  onAssignee={(assignee) => updateSearch({ assignee })}
-                  projects={filterProjects}
-                  hiddenProjects={hiddenProjects}
-                  onHiddenProjects={(hideProjects) => updateSearch({ hideProjects })}
-                />
-                <SavedViewsMenu
-                  kind={ISSUE_SAVED_VIEWS}
-                  preferences={search}
-                  onApply={(view) =>
-                    // Explicit clears replace the old list scope; the selected issue stays open.
-                    updateSearch({
-                      who: view.who,
-                      status: view.status,
-                      hideProjects: view.hideProjects,
-                      host: view.host,
-                      q: view.q,
-                      label: view.label,
-                      assignee: view.assignee,
-                      order: view.order,
-                      layout: view.layout,
-                    })
-                  }
-                />
-                {hostOptions.length > 1 ? (
-                  <FilterMenu
-                    label={gt`Filter by tracker`}
-                    value={search.host ?? ""}
-                    options={hostOptions}
-                    onChange={(host) => updateSearch({ host: host || undefined })}
-                  />
-                ) : null}
-                {jiraListed ? (
-                  <ToggleGroup
-                    aria-label={gt`Issue layout`}
-                    value={[boardActive ? "board" : "list"]}
-                    onValueChange={(next) =>
-                      updateSearch(
-                        next[0] === "board"
-                          ? { layout: "board", host: JIRA_HOST }
-                          : next[0] === "list"
-                            ? { layout: undefined }
-                            : {},
-                      )
-                    }
-                  >
-                    <Toggle value="list">
-                      <T context="issue layout: rows">List</T>
-                    </Toggle>
-                    <Toggle value="board">
-                      <T context="issue layout: status columns">Board</T>
-                    </Toggle>
-                  </ToggleGroup>
-                ) : null}
-                <Button
-                  size="icon"
-                  variant="outline"
-                  aria-label={gt`Refresh issues`}
-                  onClick={list.refresh}
-                  disabled={list.isPending}
-                >
-                  <RefreshIcon size="md" refreshing={list.isPending} />
-                </Button>
-              </div>
               {listBody}
-            </WorkspacePageContainer>
+            </SidebarListPane>
+          </SidebarPortal>
+        ) : (
+          <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+            <WorkspacePageHeader
+              electron={isElectron}
+              reserveNativeControls={!rightPanelState.isOpen}
+              className="relative bg-background"
+            >
+              <WorkspaceBreadcrumb ariaLabel={gt`Issues breadcrumb`}>
+                <WorkspaceBreadcrumbItem current>
+                  <h1 className="truncate">
+                    <T context="page title, list of issues">Issues</T>
+                  </h1>
+                </WorkspaceBreadcrumbItem>
+              </WorkspaceBreadcrumb>
+              <div className="min-w-0 flex-1" />
+              <div
+                className="flex items-center gap-1 [-webkit-app-region:no-drag]"
+                data-workspace-titlebar-controls
+              >
+                <PanelLayoutControls
+                  showTerminalControl={false}
+                  showThreadPanelControl={false}
+                  terminalAvailable={false}
+                  terminalOpen={false}
+                  terminalShortcutLabel={null}
+                  threadPanelOpen={false}
+                  threadPanelPresentation="inline"
+                  threadPanelShortcutLabel={null}
+                  onToggleThreadPanel={() => undefined}
+                  rightPanelAvailable={panelSurface !== null}
+                  rightPanelOpen={rightPanelState.isOpen}
+                  rightPanelShortcutLabel={shortcutLabelForCommand(
+                    keybindings,
+                    "rightPanel.toggle",
+                  )}
+                  rightPanelUnavailableLabel={gt`Select an issue first`}
+                  onToggleTerminal={() => undefined}
+                  onToggleRightPanel={toggleRightPanel}
+                />
+              </div>
+            </WorkspacePageHeader>
+
+            <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+              <WorkspacePageContainer
+                width={boardActive ? "full" : "expanded"}
+                className="min-h-full gap-4"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
+                    {issueSearchInput}
+                  </div>
+                  {issueToolbar}
+                </div>
+                {listBody}
+              </WorkspacePageContainer>
+            </div>
           </div>
-        </div>
+        )}
+        {ownsSidebar && !(presence.present && renderedSurface) ? (
+          <SidebarDetailEmpty
+            title={gt({ context: "page title, list of issues" })`Issues`}
+            message={gt`Select an issue`}
+            Icon={IssueGlyph.issue}
+          />
+        ) : null}
 
         {presence.present &&
         renderedSurface &&
@@ -936,6 +968,7 @@ export function IssuesPage() {
             ref={rightPanelTabsRef}
             mode="inline"
             open={rightPanelState.isOpen}
+            maximized={ownsSidebar}
             keybindings={keybindings}
             getShortcutContext={getShortcutContext}
             widthStorageKey="t3code:issue-panel-width"

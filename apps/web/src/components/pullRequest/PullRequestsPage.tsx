@@ -104,6 +104,11 @@ import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
 import { Button } from "../ui/button";
 import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
+import { RefreshIcon } from "../ui/refresh-icon";
+import { SidebarDetailEmpty } from "../sidebar/SidebarDetailEmpty";
+import { SidebarListPane } from "../sidebar/SidebarListPane";
+import { SidebarPortal, useOwnsSidebar } from "../sidebar/sidebarSlot";
+import { PullRequestGlyph } from "./pullRequestIcons";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
@@ -1156,7 +1161,9 @@ export function PullRequestsPage() {
   const rightPanelAvailable = selectedPullRequestSurface !== null;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const [maximized, setMaximized] = useState(false);
-  const rightPanelMaximized = rightPanelState.isOpen && maximized;
+  // With the list in the sidebar, the detail always fills the main area.
+  const ownsSidebar = useOwnsSidebar("pullRequests");
+  const rightPanelMaximized = ownsSidebar || (rightPanelState.isOpen && maximized);
   if (!rightPanelState.isOpen && maximized) setMaximized(false);
   const toggleRightPanelMaximized = () => {
     if (rightPanelState.isOpen) {
@@ -1467,6 +1474,13 @@ export function PullRequestsPage() {
       }
     />
   );
+  const savedViewsMenu = (
+    <SavedViewsMenu
+      kind={PULL_REQUEST_SAVED_VIEWS}
+      preferences={search}
+      onApply={(preferences) => updateListScope(pullRequestSavedViewPatch(preferences))}
+    />
+  );
   const columnProps = {
     refreshing,
     onRefresh: () => void refreshFromHost(),
@@ -1481,13 +1495,7 @@ export function PullRequestsPage() {
     searchInput,
     sortMenu,
     filtersMenu,
-    savedViewsMenu: (
-      <SavedViewsMenu
-        kind={PULL_REQUEST_SAVED_VIEWS}
-        preferences={search}
-        onApply={(preferences) => updateListScope(pullRequestSavedViewPatch(preferences))}
-      />
-    ),
+    savedViewsMenu,
     rightPanelControl: !pullRequestsSupported ? null : (
       <span
         aria-hidden
@@ -1576,13 +1584,13 @@ export function PullRequestsPage() {
       closeSurfaces([activePullRequestSurface]);
   });
   const toggleRightPanelFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!rightPanelAvailable) return;
+    if (!rightPanelAvailable || ownsSidebar) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) toggleRightPanel();
   });
   const toggleRightPanelMaximizedFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!rightPanelState.isOpen && !rightPanelAvailable) return;
+    if ((!rightPanelState.isOpen && !rightPanelAvailable) || ownsSidebar) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) toggleRightPanelMaximized();
@@ -1610,8 +1618,51 @@ export function PullRequestsPage() {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 flex-1">
-        {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
-        <PullRequestsColumn {...columnProps} />
+        {pullRequestsSupported && rightPanelPresent && !ownsSidebar ? openPanelControls : null}
+        {ownsSidebar ? (
+          <SidebarPortal>
+            <SidebarListPane
+              label={gt`Pull requests`}
+              searchInput={searchInput}
+              toolbar={
+                <>
+                  {sortMenu}
+                  {filtersMenu}
+                  {savedViewsMenu}
+                  <PullRequestCompactFilterMenu
+                    label={gt`Filter by provider`}
+                    outlined
+                    iconOnly
+                    triggerIcon={<Plug2Icon aria-hidden className="size-4" />}
+                    value={search.host ?? ""}
+                    options={hostMenuOptions}
+                    onChange={(next) => updateListScope({ host: next === "" ? undefined : next })}
+                  />
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    aria-label={gt`Refresh pull requests`}
+                    onClick={() => void refreshFromHost()}
+                    disabled={refreshing}
+                  >
+                    <RefreshIcon size="md" refreshing={refreshing} />
+                  </Button>
+                </>
+              }
+            >
+              {listBody}
+            </SidebarListPane>
+          </SidebarPortal>
+        ) : (
+          <PullRequestsColumn {...columnProps} />
+        )}
+        {ownsSidebar && !(rightPanelState.isOpen && renderedPullRequestSurface) ? (
+          <SidebarDetailEmpty
+            title={gt`Pull requests`}
+            message={gt`Select a pull request`}
+            Icon={PullRequestGlyph.pullRequest}
+          />
+        ) : null}
 
         {rightPanelPresent && renderedPullRequestSurface && panelEnvironmentId !== null ? (
           <RightPanelTabs

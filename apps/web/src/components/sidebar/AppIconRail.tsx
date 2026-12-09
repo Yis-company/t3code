@@ -6,11 +6,13 @@ import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { SidebarStageBackdrop, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarMenuButton } from "../ui/sidebar";
-import { type SidebarSection, useSidebarSections } from "./sidebarSections";
+import { SidebarMenuButton, useSidebar } from "../ui/sidebar";
+import { type SidebarSection, type SidebarSectionKey, useSidebarSections } from "./sidebarSections";
 import { UsageGauge } from "./UsageGauge";
 
 export const APP_RAIL_WIDTH = 44;
+
+const SIDEBAR_SECTIONS = new Set<SidebarSectionKey>(["pullRequests", "issues", "scheduledTasks"]);
 
 function RailButton({
   label,
@@ -46,7 +48,14 @@ export function AppIconRail({ isElectron }: { readonly isElectron: boolean }) {
   const gt = useGT();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const backdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
-  const { sections, threadsActive, goToThreads } = useSidebarSections();
+  const { sections, threadsActive, goToThreads } = useSidebarSections({ rail: true });
+  const { open: sidebarOpen, setOpen: setSidebarOpen } = useSidebar();
+  // These sections draw their list in the sidebar, so their icon reveals a collapsed one,
+  // and the current section's icon keeps its selection instead of reloading the list.
+  const openInSidebar = (section: SidebarSection) => () => {
+    if (!sidebarOpen) setSidebarOpen(true);
+    if (!section.active) section.onClick();
+  };
   const railButton = (section: SidebarSection) =>
     section.key === "usage" ? (
       <UsageGauge key={section.key} onOpenUsage={section.onClick} />
@@ -56,7 +65,7 @@ export function AppIconRail({ isElectron }: { readonly isElectron: boolean }) {
         label={section.label}
         Icon={section.Icon}
         active={section.active}
-        onClick={section.onClick}
+        onClick={SIDEBAR_SECTIONS.has(section.key) ? openInSidebar(section) : section.onClick}
       />
     );
   const pinnedToBottom = (section: SidebarSection) =>

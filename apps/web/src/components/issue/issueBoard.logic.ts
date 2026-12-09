@@ -7,6 +7,13 @@ export const JIRA_HOST = "atlassian.net";
 
 export const isJiraHost = (host: string | undefined): boolean => host?.toLowerCase() === JIRA_HOST;
 
+/** Board is for Jira only; any other host shows the list. */
+export const isIssueBoard = (search: {
+  readonly layout?: unknown;
+  readonly host?: unknown;
+}): boolean =>
+  search.layout === "board" && typeof search.host === "string" && isJiraHost(search.host);
+
 export const boardCardKey = (entry: EnvironmentIssueEntry): string =>
   `${entry.environmentId}:${issueEntryKey(entry)}`;
 

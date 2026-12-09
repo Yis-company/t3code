@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -44,7 +45,8 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { AppIconRail, APP_RAIL_WIDTH } from "./sidebar/AppIconRail";
-import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { SidebarSlotContext, sidebarOwnerFor } from "./sidebar/sidebarSlot";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -205,14 +207,19 @@ function registerWorkspaceFocusCommands(router: AnyRouter): () => void {
 }
 
 // Escape leaves the pull requests page when no scope (a selection, a dialog,
-// a drag) claimed it, so it observes after every other scope.
-function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
+// a drag) claimed it, so it observes after every other scope. Not while its
+// list holds the sidebar: leaving would swap the sidebar back to threads.
+function registerPullRequestsEscapeCommand(
+  router: AnyRouter,
+  readSidebarOwned: () => boolean,
+): () => void {
   return registerCommands(
     {},
     {
       observe: (event, consumed) => {
         if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
         if (router.state.location.pathname !== "/pull-requests") return;
+        if (readSidebarOwned()) return;
         event.preventDefault();
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement) activeElement.blur();
@@ -226,6 +233,10 @@ function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
   );
 }
 
+// Swapping the thread list and a section's list cross-fades at the panel animation speed.
+const SIDEBAR_SWAP_TRANSITION =
+  "[[data-panel-animations=true]_&]:motion-safe:transition-[opacity,translate,visibility] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out";
+
 const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 
 // A held key undoes once. Module state: undoing an archive navigates, and the
@@ -238,8 +249,10 @@ let heldUndoKey: string | null = null;
 function registerThreadUndoCommands(
   router: AnyRouter,
   readSidebarVisible: () => boolean,
+  readSidebarOwned: () => boolean,
 ): () => void {
-  const threadSidebarShown = () => !isAppModalPage(router.state.location.pathname);
+  const threadSidebarShown = () =>
+    !isAppModalPage(router.state.location.pathname) && !readSidebarOwned();
   const unregister = registerCommands(
     {},
     {
@@ -301,14 +314,14 @@ function registerThreadUndoCommands(
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
   // committed state is readable when a key arrives.
-  const readSidebarVisible = () =>
-    shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
-    "expanded";
+  const wrapper = () => shellElement.closest('[data-slot="sidebar-wrapper"]');
+  const readSidebarVisible = () => wrapper()?.getAttribute("data-sidebar-state") === "expanded";
+  const readSidebarOwned = () => wrapper()?.hasAttribute("data-sidebar-owner") === true;
   const disposers = [
-    registerThreadUndoCommands(router, readSidebarVisible),
+    registerThreadUndoCommands(router, readSidebarVisible, readSidebarOwned),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
-    registerPullRequestsEscapeCommand(router),
+    registerPullRequestsEscapeCommand(router, readSidebarOwned),
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
@@ -429,7 +442,6 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -458,6 +470,29 @@ export function AppSidebarLayout({
     viewportWidth >= APP_RAIL_WIDTH + sidebarMinimumWidth + THREAD_MAIN_CONTENT_MIN_WIDTH
       ? APP_RAIL_WIDTH
       : 0;
+  const routeSidebarOwner = useLocation({
+    select: (location) => sidebarOwnerFor(location.pathname, location.search),
+  });
+  const sidebarOwner =
+    railWidth > 0 && routeSidebarOwner !== "issueBoard" ? routeSidebarOwner : null;
+  // The issue board takes the full width beside the rail, with no sidebar to toggle.
+  const sidebarSuppressed = railWidth > 0 && routeSidebarOwner === "issueBoard";
+  const sidebarLabel =
+    sidebarOwner === "pullRequests"
+      ? gt`Pull requests`
+      : sidebarOwner === "issues"
+        ? gt({ context: "sidebar link to the list of issues" })`Issues`
+        : sidebarOwner === "scheduledTasks"
+          ? gt`Scheduled tasks`
+          : gt`Threads`;
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
+  const [slotElement, setSlotElement] = useState<HTMLElement | null>(null);
+  const threadLayerRef = useRef<HTMLDivElement>(null);
+  const attachSlot = (node: HTMLDivElement | null) => {
+    setSlotElement(node);
+    // The thread list turns inert under the slot; keyboard focus inside it moves along.
+    if (node && threadLayerRef.current?.contains(document.activeElement)) node.focus();
+  };
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(
     viewportWidth - railWidth,
     sidebarMinimumWidth,
@@ -494,6 +529,8 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
         data-app-rail={railWidth > 0 ? "true" : undefined}
+        data-sidebar-owner={sidebarOwner ?? undefined}
+        suppressed={sidebarSuppressed}
       >
         {railWidth > 0 ? <AppIconRail isElectron={isElectron} /> : null}
         {showSidebar ? (
@@ -504,8 +541,9 @@ export function AppSidebarLayout({
               collapsible="offcanvas"
               data-app-sidebar=""
               {...sidebarArea}
+              data-workspace-focus-key={sidebarOwner ?? undefined}
               role="navigation"
-              aria-label={gt`Threads`}
+              aria-label={sidebarLabel}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -518,14 +556,45 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                {/* Hidden, not unmounted: the thread list keeps its scroll, shortcuts and undo. */}
+                <div
+                  ref={threadLayerRef}
+                  inert={sidebarOwner !== null}
+                  className={cn(
+                    "flex min-h-0 flex-1 flex-col",
+                    SIDEBAR_SWAP_TRANSITION,
+                    sidebarOwner && "invisible opacity-0",
+                  )}
+                >
+                  <ThreadSidebar routeReveal={sidebarRouteReveal} />
+                </div>
+                {sidebarOwner ? (
+                  <div
+                    className={cn(
+                      "absolute inset-0 flex flex-col",
+                      SIDEBAR_SWAP_TRANSITION,
+                      "starting:opacity-0 [[data-panel-animations=true]_&]:motion-safe:starting:-translate-x-2",
+                    )}
+                  >
+                    <SidebarChromeHeader isElectron={isElectron} />
+                    <div
+                      ref={attachSlot}
+                      tabIndex={-1}
+                      className="flex min-h-0 flex-1 flex-col outline-none"
+                    />
+                  </div>
+                ) : null}
+              </div>
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
-        {children}
+        <SidebarSlotContext value={{ owner: sidebarOwner, element: slotElement }}>
+          {children}
+        </SidebarSlotContext>
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar && !sidebarSuppressed} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

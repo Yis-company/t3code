@@ -511,13 +511,14 @@ export function ScheduledTasksSettings(target: {
   );
 }
 
-const scheduledTaskCreatePermissionsAtom = environmentAtomList(
+export const scheduledTaskCreatePermissionsAtom = environmentAtomList(
   "web-scheduled-task-create-permissions",
   serverEnvironment.upsertScheduledTask.permissionAtom,
 );
 
-const scheduledTasksListAtom = environmentAtomList("web-scheduled-tasks-list", (environmentId) =>
-  serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+export const scheduledTasksListAtom = environmentAtomList(
+  "web-scheduled-tasks-list",
+  (environmentId) => serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
 );
 
 function ScheduledTaskEnvironmentList({
@@ -778,7 +779,7 @@ function ScheduledTaskRowsSkeleton() {
   );
 }
 
-function ScheduledTaskRow({
+export function ScheduledTaskRow({
   environmentId,
   task,
   timeZone,
@@ -1256,13 +1257,15 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   );
 }
 
-function ScheduledTaskEditorDialog({
+export function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
+  onSaved,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly onSaved?: (environmentId: EnvironmentId, task: ScheduledTask) => void;
   readonly onClose: () => void;
 }) {
   const [saving, setSaving] = useState(false);
@@ -1282,6 +1285,7 @@ function ScheduledTaskEditorDialog({
           task={task}
           saving={saving}
           onSavingChange={setSaving}
+          {...(onSaved ? { onSaved } : {})}
           onClose={onClose}
         />
       </DialogPopup>
@@ -1465,12 +1469,14 @@ function ScheduledTaskEditorForm({
   task,
   saving,
   onSavingChange: setSaving,
+  onSaved,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
   readonly saving: boolean;
   readonly onSavingChange: (saving: boolean) => void;
+  readonly onSaved?: (environmentId: EnvironmentId, task: ScheduledTask) => void;
   readonly onClose: () => void;
 }) {
   const messages = useMessages();
@@ -1698,6 +1704,7 @@ function ScheduledTaskEditorForm({
       }
       return;
     }
+    onSaved?.(environmentId, result.value.task);
     onClose();
   };
 
