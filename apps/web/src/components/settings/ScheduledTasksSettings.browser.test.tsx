@@ -13,6 +13,7 @@ import {
   ThreadId,
   type ScheduledTask,
 } from "@t3tools/contracts";
+import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -20,7 +21,9 @@ import "~/index.css";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { act, render } from "../../../test/render";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
+import { ScheduledTasksPage } from "./ScheduledTasksPage";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { SidebarSlotContext } from "../sidebar/sidebarSlot";
 
 const environmentId = EnvironmentId.make("laptop");
 const projectId = ProjectId.make("project");
@@ -68,6 +71,16 @@ const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
+  run: vi.fn(),
+}));
+const route = vi.hoisted(() => ({
+  search: {} as Record<string, unknown>,
+  navigate: vi.fn(),
+}));
+vi.mock(import("@tanstack/react-router"), async (original) => ({
+  ...(await original()),
+  useSearch: (() => route.search) as never,
+  useNavigate: (() => route.navigate) as never,
 }));
 const secondaryId = EnvironmentId.make("secondary");
 const permissions = new Map<string, Atom.Writable<boolean>>();
@@ -91,6 +104,9 @@ function setup() {
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([]);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.upsert.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
+  state.run.mockReset().mockReturnValue(Effect.succeed({ task, threadId: task.threadId }));
+  route.search = {};
+  route.navigate.mockReset();
   permissions.clear();
   taskLists.clear();
   permissions.set(environmentId, Atom.make(true));
@@ -138,6 +154,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => {
   return {
     ...(await original()),
     useSettingsScope: scope as never,
+    SettingsScopeProvider: (({ children }: { children: ReactNode }) => children) as never,
   };
 });
 vi.mock(import("../../state/server"), async (original) => {
@@ -147,6 +164,10 @@ vi.mock(import("../../state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      runScheduledTaskNow: {
+        ...actual.serverEnvironment.runScheduledTaskNow,
+        run: state.run,
+      },
       deleteScheduledTask: {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
@@ -358,5 +379,109 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(create).toBeEnabled();
     await create.click();
     await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
+  });
+});
+
+const syncDocs: ScheduledTask = {
+  ...task,
+  id: ScheduledTaskId.make("sync-docs"),
+  title: "Sync docs",
+  prompt: "Update the changelog",
+};
+const brokenTask: ScheduledTask = {
+  ...task,
+  id: ScheduledTaskId.make("broken"),
+  title: "Bump dependencies",
+  lastRunStatus: "failed",
+  lastRunError: "Provider is not signed in",
+};
+const webhookTask: ScheduledTask = {
+  ...task,
+  id: ScheduledTaskId.make("deploy"),
+  title: "Deploy on push",
+  schedule: { type: "webhook", signature: null },
+  webhook: { path: "/api/hooks/deploy/token", url: null, hasSecret: false },
+};
+
+function RailPage() {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  return (
+    <SidebarSlotContext value={{ owner: "scheduledTasks", element }}>
+      <div ref={setElement} />
+      <ScheduledTasksPage />
+    </SidebarSlotContext>
+  );
+}
+
+async function renderRailPage(tasks: ReadonlyArray<ScheduledTask>) {
+  const registry = AtomRegistry.make();
+  registry.set(taskList(environmentId), AsyncResult.success({ tasks, timeZone: "UTC" }));
+  const screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <RailPage />
+    </RegistryContext.Provider>,
+  );
+  return { screen, registry };
+}
+
+describe("ScheduledTasksPage in the sidebar", () => {
+  it("runs a task from its row by keyboard without changing the selection", async () => {
+    setup();
+    route.search = { environmentId, taskId: task.id };
+    const { screen, registry } = await renderRailPage([task, syncDocs]);
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = screen;
+    await expect.element(page.getByText("Review open issues")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /^Review issues/ }));
+    route.navigate.mockClear();
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect.element(page.getByRole("button", { name: "Run Sync docs" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(state.run).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        environmentId,
+        input: { id: syncDocs.id },
+      }),
+    );
+    expect(route.navigate).not.toHaveBeenCalled();
+  });
+
+  it("filters and searches the list, and clears back to every task", async () => {
+    setup();
+    const { screen, registry } = await renderRailPage([task, brokenTask, webhookTask]);
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = screen;
+    await expect.element(page.getByRole("button", { name: /^Deploy on push/ })).toBeVisible();
+    expect(page.getByRole("button", { name: "Run Deploy on push" }).query()).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: /Show tasks/ }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: /Failed/ }));
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("button", { name: /^Review issues/ }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /^Bump dependencies/ })).toBeVisible();
+    await userEvent.fill(
+      page.getByRole("searchbox", { name: "Search scheduled tasks" }),
+      "nothing",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Clear filters" }));
+    await expect.element(page.getByRole("button", { name: /^Review issues/ })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Deploy on push/ })).toBeVisible();
+  });
+
+  it("shows the selected task's full detail and blocks actions without permission", async () => {
+    setup();
+    permissions.set(environmentId, Atom.make(false));
+    route.search = { environmentId, taskId: brokenTask.id };
+    const { screen, registry } = await renderRailPage([brokenTask]);
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    await using _screen = screen;
+    await expect.element(page.getByText("Provider is not signed in")).toBeVisible();
+    await expect.element(page.getByText("Review open issues")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Run now" })).toBeDisabled();
+    expect(page.getByRole("button", { name: "Run Bump dependencies" }).query()).toBeNull();
   });
 });

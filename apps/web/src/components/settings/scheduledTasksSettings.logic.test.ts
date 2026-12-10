@@ -3,6 +3,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskId,
+  ThreadId,
   type ScheduledTask,
 } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -15,7 +16,10 @@ import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope"
 import {
   matchesScheduledTaskScope,
   scheduleFromDraft,
+  scheduledTaskRunOutcome,
+  scheduledTaskState,
   taskToDraft,
+  visibleScheduledTasks,
 } from "./scheduledTasksSettings.logic";
 
 const laptopId = EnvironmentId.make("laptop");
@@ -214,5 +218,70 @@ describe("webhook scheduled tasks", () => {
         filters: [{ id: "f1", path: "body.action", op: "in", value: " , " }],
       }),
     ).toBeNull();
+  });
+});
+
+describe("scheduled task list", () => {
+  const task = (id: string, patch: Partial<ScheduledTask>): ScheduledTask => ({
+    ...legacyTask,
+    id: ScheduledTaskId.make(id),
+    title: id,
+    ...patch,
+  });
+
+  it("shows one state per task, with running and policy blocks first", () => {
+    expect(scheduledTaskState(task("a", { lastRunStatus: "running", enabled: false }))).toBe(
+      "running",
+    );
+    expect(scheduledTaskState(task("b", { enabled: false, blockedByPolicy: "Off" }))).toBe(
+      "blocked",
+    );
+    expect(scheduledTaskState(task("c", { enabled: false, lastRunStatus: "failed" }))).toBe(
+      "paused",
+    );
+    expect(scheduledTaskState(task("d", { schedule: { type: "webhook", signature: null } }))).toBe(
+      "listening",
+    );
+    expect(scheduledTaskState(task("e", { nextRunAt: "2026-12-10T00:00:00.000Z" }))).toBe(
+      "scheduled",
+    );
+  });
+
+  it("orders due tasks by next run, then unscheduled, then paused, and filters by text", () => {
+    const tasks = [
+      task("paused", { enabled: false, nextRunAt: "2026-12-09T01:00:00.000Z" }),
+      task("webhook", { schedule: { type: "webhook", signature: null } }),
+      task("later", { nextRunAt: "2026-12-10T00:00:00.000Z" }),
+      task("sooner", { nextRunAt: "2026-12-09T12:00:00.000Z", prompt: "Triage issues" }),
+    ];
+    expect(visibleScheduledTasks(tasks, "all", "").map((entry) => entry.id)).toEqual([
+      "sooner",
+      "later",
+      "webhook",
+      "paused",
+    ]);
+    expect(visibleScheduledTasks(tasks, "paused", "").map((entry) => entry.id)).toEqual(["paused"]);
+    expect(visibleScheduledTasks(tasks, "all", "TRIAGE").map((entry) => entry.id)).toEqual([
+      "sooner",
+    ]);
+  });
+
+  it("reads a run reply as started unless dispatch failed", () => {
+    const threadId = ThreadId.make("thread-1");
+    expect(scheduledTaskRunOutcome({ task: legacyTask, threadId })).toEqual({
+      kind: "started",
+      threadId,
+    });
+    expect(
+      scheduledTaskRunOutcome({
+        task: { ...legacyTask, lastRunStatus: "failed", lastRunError: "No provider" },
+        threadId: null,
+      }),
+    ).toEqual({ kind: "failed", error: "No provider" });
+    // Older servers omit the thread; a bound task still links to its thread.
+    expect(scheduledTaskRunOutcome({ task: { ...legacyTask, threadId } })).toEqual({
+      kind: "started",
+      threadId,
+    });
   });
 });

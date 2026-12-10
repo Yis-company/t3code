@@ -23,6 +23,7 @@ import type {
   ProjectId,
   ScheduledTask,
   ScheduledTaskId,
+  ScheduledTaskRunNowResult,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliverySummary,
@@ -108,6 +109,7 @@ import {
   scheduleFromDraft,
   scheduleLabel,
   scheduledTaskDefaultModel,
+  scheduledTaskRunOutcome,
   weekdayShortLabel,
   taskToDraft,
   unbindDraftFromThread,
@@ -172,7 +174,7 @@ const WEEKDAY_SHORT = [
 // Thread ids are trimmed, so the leading space keeps this from matching one.
 const NEW_THREAD_DESTINATION = " new-thread";
 
-const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
+export const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
   worktree: msg("Create a new worktree"),
   root: msg("Use the project checkout"),
   existing_worktree: msg("Use a specific checkout"),
@@ -362,14 +364,14 @@ function deliveryOutcomeVariant(outcome: string) {
   return "outline";
 }
 
-const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string | Msg> = {
+export const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string | Msg> = {
   never: msg("Never run"),
   running: msg({ context: "scheduled task run status" })`Running`,
   succeeded: msg("Succeeded"),
   failed: msg({ context: "scheduled task run status" })`Failed`,
 };
 
-function statusVariant(status: ScheduledTask["lastRunStatus"]) {
+export function statusVariant(status: ScheduledTask["lastRunStatus"]) {
   if (status === "failed") return "error";
   if (status === "succeeded") return "success";
   if (status === "running") return "info";
@@ -779,7 +781,112 @@ function ScheduledTaskRowsSkeleton() {
   );
 }
 
-export function ScheduledTaskRow({
+export type ScheduledTaskAction = "toggle" | "run" | "delete";
+
+/** Toggle, run and delete for every task on a page, tracking which tasks have a request in flight. */
+export function useScheduledTaskActions() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
+    label: "scheduled task enabled",
+  });
+  const run = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
+    label: "scheduled task run now",
+  });
+  const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, {
+    label: "scheduled task delete",
+  });
+  const isPending = (environmentId: EnvironmentId, task: ScheduledTask) =>
+    pending.has(`${environmentId}:${task.id}`);
+  const reportFailure = (result: Parameters<typeof squashAtomCommandFailure>[0]) =>
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt`Could not update scheduled task`,
+        description: String(squashAtomCommandFailure(result)),
+      }),
+    );
+  const reportRun = (
+    environmentId: EnvironmentId,
+    task: ScheduledTask,
+    result: ScheduledTaskRunNowResult,
+  ) => {
+    const outcome = scheduledTaskRunOutcome(result);
+    if (outcome.kind === "failed") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`"${{ title: task.title }}" did not start`,
+          ...(outcome.error ? { description: outcome.error } : {}),
+        }),
+      );
+      return;
+    }
+    const { threadId } = outcome;
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt`Started "${{ title: task.title }}"`,
+        ...(threadId === null
+          ? {}
+          : {
+              actionProps: {
+                children: gt`Open thread`,
+                onClick: () =>
+                  void navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+                  }),
+              },
+            }),
+      }),
+    );
+  };
+  const act = async (
+    environmentId: EnvironmentId,
+    task: ScheduledTask,
+    action: ScheduledTaskAction,
+  ) => {
+    const key = `${environmentId}:${task.id}`;
+    if (pending.has(key) || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      return false;
+    }
+    if (action === "delete") {
+      const message = `${gt`Delete "${{ title: task.title }}"?`}\n${gt`This cannot be undone.`}`;
+      const confirmed =
+        (await requestConfirmDialog(message, { variant: "destructive" })) ??
+        window.confirm(message);
+      if (!confirmed) return false;
+    }
+    setPending((current) => new Set(current).add(key));
+    const settle = () =>
+      setPending((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    if (action === "run") {
+      const result = await run({ environmentId, input: { id: task.id } });
+      settle();
+      if (result._tag === "Success") reportRun(environmentId, task, result.value);
+      else if (!isAtomCommandInterrupted(result)) reportFailure(result);
+      return result._tag === "Success";
+    }
+    const result =
+      action === "toggle"
+        ? await toggle({ environmentId, input: { id: task.id, enabled: !task.enabled } })
+        : await remove({ environmentId, input: { id: task.id } });
+    settle();
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) reportFailure(result);
+    return result._tag === "Success";
+  };
+  return { act, isPending };
+}
+
+export type ScheduledTaskActions = ReturnType<typeof useScheduledTaskActions>;
+
+function ScheduledTaskRow({
   environmentId,
   task,
   timeZone,
@@ -797,45 +904,11 @@ export function ScheduledTaskRow({
     serverEnvironment.upsertScheduledTask.permissionAtom(environmentId),
   );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const [busy, setBusy] = useState(false);
+  const actions = useScheduledTaskActions();
+  const busy = actions.isPending(environmentId, task);
+  const act = (action: ScheduledTaskAction) => actions.act(environmentId, task, action);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
-  const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
-    label: "scheduled task enabled",
-  });
-  const run = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
-    label: "scheduled task run now",
-  });
-  const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, {
-    label: "scheduled task delete",
-  });
-  const act = async (action: "toggle" | "run" | "delete") => {
-    if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
-    if (action === "delete") {
-      const message = `${gt`Delete "${{ title: task.title }}"?`}\n${gt`This cannot be undone.`}`;
-      const confirmed =
-        (await requestConfirmDialog(message, { variant: "destructive" })) ??
-        window.confirm(message);
-      if (!confirmed) return;
-    }
-    setBusy(true);
-    const result =
-      action === "toggle"
-        ? await toggle({ environmentId, input: { id: task.id, enabled: !task.enabled } })
-        : action === "run"
-          ? await run({ environmentId, input: { id: task.id } })
-          : await remove({ environmentId, input: { id: task.id } });
-    setBusy(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Could not update scheduled task`,
-          description: String(squashAtomCommandFailure(result)),
-        }),
-      );
-    }
-  };
   return (
     <SettingsRow
       title={task.title}
@@ -934,7 +1007,7 @@ export function ScheduledTaskRow({
   );
 }
 
-function ScheduledTaskThreadLink({
+export function ScheduledTaskThreadLink({
   environmentId,
   threadId,
 }: {
@@ -955,7 +1028,7 @@ function ScheduledTaskThreadLink({
   );
 }
 
-function WebhookDeliveriesDialog({
+export function WebhookDeliveriesDialog({
   environmentId,
   task,
   onClose,
@@ -1151,7 +1224,7 @@ function DeliveryBlock({ title, children }: { title: string; children: ReactNode
   );
 }
 
-function WebhookEndpointField({
+export function WebhookEndpointField({
   environmentId,
   task,
 }: {
@@ -1293,7 +1366,7 @@ export function ScheduledTaskEditorDialog({
   );
 }
 
-const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
+export const THREAD_MODE_LABELS: Record<ScheduledTaskThreadMode, string> = {
   new_thread: msg("New thread each run"),
   continue: msg("One thread, continuing the conversation"),
   fresh_session: msg("One thread, fresh session each run"),

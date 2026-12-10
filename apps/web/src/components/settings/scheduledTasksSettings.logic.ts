@@ -511,3 +511,81 @@ export function scheduledRelativeLabel(
   if (hours < 24) return resolve(msg`in ${{ hours }}h`);
   return resolve(msg`in ${{ days: Math.round(hours / 24) }}d`);
 }
+
+export type ScheduledTaskState =
+  | "running"
+  | "blocked"
+  | "paused"
+  | "failed"
+  | "listening"
+  | "scheduled"
+  | "unscheduled";
+
+/** The one state a task's row shows; earlier states win. */
+export function scheduledTaskState(task: ScheduledTask): ScheduledTaskState {
+  if (task.lastRunStatus === "running") return "running";
+  if (task.blockedByPolicy !== undefined) return "blocked";
+  if (!task.enabled) return "paused";
+  if (task.lastRunStatus === "failed") return "failed";
+  if (task.schedule.type === "webhook") return "listening";
+  return task.nextRunAt === null ? "unscheduled" : "scheduled";
+}
+
+/** Webhook tasks run only when their URL is called, so they never offer Run now. */
+export function scheduledTaskRunAvailability(task: ScheduledTask): "hidden" | "disabled" | "ready" {
+  if (task.schedule.type === "webhook") return "hidden";
+  const state = scheduledTaskState(task);
+  return state === "running" || state === "blocked" ? "disabled" : "ready";
+}
+
+export const SCHEDULED_TASK_FILTERS = ["all", "active", "paused", "failed"] as const;
+export type ScheduledTaskFilter = (typeof SCHEDULED_TASK_FILTERS)[number];
+
+function matchesScheduledTaskFilter(task: ScheduledTask, filter: ScheduledTaskFilter): boolean {
+  if (filter === "active") return task.enabled;
+  if (filter === "paused") return !task.enabled;
+  if (filter === "failed") return task.lastRunStatus === "failed";
+  return true;
+}
+
+function scheduledTaskSortRank(task: ScheduledTask): number {
+  if (!task.enabled) return 2;
+  return task.nextRunAt === null ? 1 : 0;
+}
+
+/** Filters by status and text, then orders by next run: due tasks, then unscheduled, then paused. */
+export function visibleScheduledTasks(
+  tasks: ReadonlyArray<ScheduledTask>,
+  filter: ScheduledTaskFilter,
+  query: string,
+): ScheduledTask[] {
+  const needle = query.trim().toLowerCase();
+  return tasks
+    .filter(
+      (task) =>
+        matchesScheduledTaskFilter(task, filter) &&
+        (needle === "" ||
+          task.title.toLowerCase().includes(needle) ||
+          task.prompt.toLowerCase().includes(needle)),
+    )
+    .toSorted(
+      (a, b) =>
+        scheduledTaskSortRank(a) - scheduledTaskSortRank(b) ||
+        (a.nextRunAt ?? "").localeCompare(b.nextRunAt ?? "") ||
+        a.title.localeCompare(b.title),
+    );
+}
+
+/** A reply thread means the run started; without one, a failed status means dispatch failed. */
+export function scheduledTaskRunOutcome(result: {
+  readonly task: ScheduledTask;
+  readonly threadId?: ThreadId | null | undefined;
+}):
+  | { readonly kind: "started"; readonly threadId: ThreadId | null }
+  | { readonly kind: "failed"; readonly error: string | null } {
+  if (result.threadId) return { kind: "started", threadId: result.threadId };
+  if (result.task.lastRunStatus === "failed") {
+    return { kind: "failed", error: result.task.lastRunError };
+  }
+  return { kind: "started", threadId: result.task.threadId };
+}

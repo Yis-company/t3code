@@ -424,6 +424,9 @@ export type ScheduledTaskDeleteResult = typeof ScheduledTaskDeleteResult.Type;
 
 export const ScheduledTaskRunNowResult = Schema.Struct({
   task: ScheduledTask,
+  threadId: Schema.optional(Schema.NullOr(ThreadId)).annotate({
+    description: "Thread the run started in. Null when dispatch failed. Older servers omit it.",
+  }),
 });
 export type ScheduledTaskRunNowResult = typeof ScheduledTaskRunNowResult.Type;
 
