@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
-import { MessagesSquareIcon } from "lucide-react";
+import { HouseIcon, MessagesSquareIcon } from "lucide-react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -49,6 +50,8 @@ export function AppIconRail({ isElectron }: { readonly isElectron: boolean }) {
   const gt = useGT();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const backdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+  const navigate = useNavigate();
+  const homeActive = useLocation({ select: (location) => location.pathname === "/home" });
   const { sections, threadsActive, goToThreads } = useSidebarSections({ rail: true });
   const { open: sidebarOpen, setOpen: setSidebarOpen } = useSidebar();
   // These sections draw their list in the sidebar, so their icon reveals a collapsed one,
@@ -105,6 +108,12 @@ export function AppIconRail({ isElectron }: { readonly isElectron: boolean }) {
         style={{ height: "calc(var(--workspace-controls-top) + var(--workspace-topbar-height))" }}
       />
       <div className="relative flex min-h-0 flex-1 flex-col items-center gap-1 pt-2 pb-2">
+        <RailButton
+          label={gt`Home`}
+          Icon={HouseIcon}
+          active={homeActive}
+          onClick={() => void navigate({ to: "/home" })}
+        />
         <RailButton
           label={gt`Threads`}
           Icon={MessagesSquareIcon}
