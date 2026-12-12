@@ -474,9 +474,9 @@ export function AppSidebarLayout({
     select: (location) => sidebarOwnerFor(location.pathname, location.search),
   });
   const sidebarOwner =
-    railWidth > 0 && routeSidebarOwner !== "fullWidth" ? routeSidebarOwner : null;
-  // Home and the issue board take the full width beside the rail, with no sidebar to toggle.
-  const sidebarSuppressed = railWidth > 0 && routeSidebarOwner === "fullWidth";
+    railWidth > 0 && routeSidebarOwner !== "issueBoard" ? routeSidebarOwner : null;
+  // The issue board takes the full width beside the rail, with no sidebar to toggle.
+  const sidebarSuppressed = railWidth > 0 && routeSidebarOwner === "issueBoard";
   const sidebarLabel =
     sidebarOwner === "pullRequests"
       ? gt`Pull requests`

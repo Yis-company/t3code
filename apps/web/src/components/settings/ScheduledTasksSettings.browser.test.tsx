@@ -24,7 +24,6 @@ import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { ScheduledTasksPage } from "./ScheduledTasksPage";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { SidebarSlotContext } from "../sidebar/sidebarSlot";
-import { HomePage } from "../home/HomePage";
 
 const environmentId = EnvironmentId.make("laptop");
 const projectId = ProjectId.make("project");
@@ -73,7 +72,6 @@ const state = vi.hoisted(() => ({
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
   run: vi.fn(),
-  briefText: null as string | null,
 }));
 const route = vi.hoisted(() => ({
   search: {} as Record<string, unknown>,
@@ -209,21 +207,14 @@ vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironment: ((id: EnvironmentId) =>
     id === secondaryId ? secondaryEnvironment() : environment()) as never,
-  usePrimaryEnvironmentId: (() => environmentId) as never,
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => [{ id: projectId, environmentId, title: "Project" }]) as never,
-  useQuietThreadShells: (() => []) as never,
-  useThreadShell: (() => null) as never,
-  useAssistantMessageText: (() => state.briefText) as never,
 }));
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
   useEnvironmentSettings: (() => state.settings) as never,
-}));
-vi.mock(import("../ChatMarkdown"), () => ({
-  default: (({ text }: { text: string }) => <p>{text}</p>) as never,
 }));
 
 function setupEffortTask() {
@@ -492,58 +483,5 @@ describe("ScheduledTasksPage in the sidebar", () => {
     await expect.element(page.getByRole("button", { name: "Edit" })).toBeDisabled();
     await expect.element(page.getByRole("button", { name: "Run now" })).toBeDisabled();
     expect(page.getByRole("button", { name: "Run Bump dependencies" }).query()).toBeNull();
-  });
-});
-
-describe("Home morning brief", () => {
-  const brief: ScheduledTask = {
-    ...task,
-    id: ScheduledTaskId.make("brief"),
-    title: "Morning brief",
-    schedule: { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] },
-    threadId: ThreadId.make("brief-thread"),
-    lastRunAt: "2026-12-10T08:00:00.000Z",
-    lastRunStatus: "succeeded",
-  };
-
-  it("shows the brief's reply, and offers setup again once its task is gone", async () => {
-    const selection = setupEffortTask();
-    localStorage.setItem("t3code.homeBrief", JSON.stringify({ environmentId, taskId: brief.id }));
-    using _storage = { [Symbol.dispose]: () => localStorage.removeItem("t3code.homeBrief") };
-    state.briefText = "Quiet night. One task failed.";
-    state.upsert.mockReturnValue(Effect.succeed({ task: brief }));
-    const registry = AtomRegistry.make();
-    using _registry = { [Symbol.dispose]: () => registry.dispose() };
-    registry.set(taskList(environmentId), AsyncResult.success({ tasks: [brief], timeZone: "UTC" }));
-    await using screen = await render(
-      <RegistryContext.Provider value={registry}>
-        <HomePage />
-      </RegistryContext.Provider>,
-    );
-    await expect.element(screen.getByText("Quiet night. One task failed.")).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Write again" })).toBeEnabled();
-
-    act(() =>
-      registry.set(taskList(environmentId), AsyncResult.success({ tasks: [], timeZone: "UTC" })),
-    );
-    await screen.getByRole("button", { name: "Set up morning brief" }).click();
-    await expect.element(page.getByRole("textbox", { name: "Name" })).toHaveValue("Morning brief");
-    await page.getByRole("button", { name: "Create task" }).click();
-    await vi.waitFor(() =>
-      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
-        environmentId,
-        input: expect.objectContaining({
-          schedule: { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] },
-          workspaceStrategy: { type: "root" },
-          modelSelection: selection,
-        }),
-      }),
-    );
-    await vi.waitFor(() =>
-      expect(JSON.parse(localStorage.getItem("t3code.homeBrief") ?? "null")).toEqual({
-        environmentId,
-        taskId: brief.id,
-      }),
-    );
   });
 });

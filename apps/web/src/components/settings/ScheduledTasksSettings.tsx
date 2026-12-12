@@ -1330,21 +1330,14 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   );
 }
 
-/** Starting values for a new task, such as Home's morning brief. */
-export type ScheduledTaskPreset = Partial<
-  Pick<DraftState, "title" | "prompt" | "timeOfDay" | "weekdays" | "threadMode" | "workspaceMode">
->;
-
 export function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
-  preset,
   onSaved,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
-  readonly preset?: ScheduledTaskPreset;
   readonly onSaved?: (environmentId: EnvironmentId, task: ScheduledTask) => void;
   readonly onClose: () => void;
 }) {
@@ -1363,7 +1356,6 @@ export function ScheduledTaskEditorDialog({
         <ScheduledTaskEditorForm
           initialEnvironmentId={initialEnvironmentId}
           task={task}
-          {...(preset ? { preset } : {})}
           saving={saving}
           onSavingChange={setSaving}
           {...(onSaved ? { onSaved } : {})}
@@ -1548,7 +1540,6 @@ function ScheduledTaskDestination({
 function ScheduledTaskEditorForm({
   initialEnvironmentId,
   task,
-  preset,
   saving,
   onSavingChange: setSaving,
   onSaved,
@@ -1556,7 +1547,6 @@ function ScheduledTaskEditorForm({
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
-  readonly preset?: ScheduledTaskPreset;
   readonly saving: boolean;
   readonly onSavingChange: (saving: boolean) => void;
   readonly onSaved?: (environmentId: EnvironmentId, task: ScheduledTask) => void;
@@ -1606,7 +1596,6 @@ function ScheduledTaskEditorForm({
       : {
           ...EMPTY_DRAFT,
           projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
-          ...preset,
         },
   );
   // Pinned first. The chosen project stays listed after it is archived.

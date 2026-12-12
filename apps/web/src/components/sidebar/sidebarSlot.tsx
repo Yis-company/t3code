@@ -7,16 +7,15 @@ export type SidebarOwner = "pullRequests" | "issues" | "scheduledTasks";
 
 /**
  * The page that draws its own list in the sidebar while the icon rail shows, or
- * `fullWidth` when the page wants no sidebar at all (Home, the issue board).
+ * `issueBoard` when the board wants no sidebar at all.
  */
 export function sidebarOwnerFor(
   pathname: string,
   search: { readonly layout?: unknown; readonly host?: unknown },
-): SidebarOwner | "fullWidth" | null {
-  if (pathname === "/home") return "fullWidth";
+): SidebarOwner | "issueBoard" | null {
   if (pathname === "/pull-requests") return "pullRequests";
   if (pathname === "/scheduled-tasks") return "scheduledTasks";
-  if (pathname === "/issues") return isIssueBoard(search) ? "fullWidth" : "issues";
+  if (pathname === "/issues") return isIssueBoard(search) ? "issueBoard" : "issues";
   return null;
 }
 
